@@ -1,0 +1,88 @@
+
+const mongoose = require("mongoose");
+
+const userSchema = new mongoose.Schema(
+  {
+    name: {
+      type: String,
+      required: true,
+      trim: true,
+    },
+
+    email: {
+      type: String,
+      required: true,
+      unique: true,
+      lowercase: true,
+      trim: true,
+    },
+
+    password: {
+      type: String,
+      required: true,
+    },
+
+    phone: {
+      type: String,
+      default: "",
+    },
+
+    avatar: {
+      type: String,
+      default: "",
+    },
+
+    upiId: {
+      type: String,
+      default: "",
+    },
+
+    platformRole: {
+      type: String,
+      enum: ["user", "superadmin"],
+      default: "user",
+    },
+
+    accountStatus: {
+      type: String,
+      enum: ["active", "suspended"],
+      default: "active",
+    },
+
+    suspendedReason: {
+      type: String,
+      default: "",
+    },
+
+    lastLoginAt: {
+      type: Date,
+      default: null,
+    },
+
+      lastActiveHousehold: {
+       type: mongoose.Schema.Types.ObjectId,
+      ref: "Household",
+        default: null,
+       },
+
+    // Password Reset OTP
+    resetPasswordOTP: {
+      type: String,
+      default: null,
+    },
+
+    resetPasswordOTPExpires: {
+      type: Date,
+      default: null,
+    },
+  
+
+    isResetOTPVerified: {
+      type: Boolean,
+      default: false,
+    },
+  },
+  { timestamps: true }
+);
+
+module.exports = mongoose.model("User", userSchema);
