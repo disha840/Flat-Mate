@@ -1,11 +1,26 @@
 
 const Notification = require("../models/Notifications");
+const User=require("../models/usermodel")
 
 // GET NOTIFICATIONS
 const getNotifications = async (req, res) => {
   try {
+    const user = await User.findById(req.user.id)
+      .select("lastActiveHousehold");
+
+    if (!user || !user.lastActiveHousehold) {
+      return res.status(200).json({
+        success: true,
+        notifications: [],
+        unreadCount: 0,
+      });
+    }
+
+    const householdId = user.lastActiveHousehold;
+
     const notifications = await Notification.find({
       recipient: req.user.id,
+      household: householdId,
     })
       .sort({ createdAt: -1 })
       .limit(50)
@@ -13,6 +28,7 @@ const getNotifications = async (req, res) => {
 
     const unreadCount = await Notification.countDocuments({
       recipient: req.user.id,
+      household: householdId,
       isRead: false,
     });
 
@@ -24,6 +40,7 @@ const getNotifications = async (req, res) => {
 
   } catch (error) {
     console.error("Get Notifications:", error);
+
     return res.status(500).json({
       success: false,
       message: "Failed to fetch notifications",

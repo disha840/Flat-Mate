@@ -6,7 +6,9 @@ const Household = require("../models/Household");
 const Membership = require("../models/Membership");
 const HouseholdInvitation = require("../models/Invitation");
 
-const sendEmail = require("../utils/mail");
+// const sendEmail = require("../utils/mail");
+const { emailQueue } = require("../utils/redis");
+
 
 const sendHouseholdInvitation = async (req, res) => {
   let invitation;
@@ -64,7 +66,7 @@ const sendHouseholdInvitation = async (req, res) => {
       });
     }
 
-    // 5. Check if user is already a member
+    // 5. Check existing user membership
     const existingUser = await User.findOne({
       email: normalizedEmail,
     });
@@ -84,7 +86,7 @@ const sendHouseholdInvitation = async (req, res) => {
       }
     }
 
-    // 6. Check existing pending invitation
+    // 6. Check pending invitation
     const existingInvitation = await HouseholdInvitation.findOne({
       household: householdId,
       email: normalizedEmail,
@@ -99,19 +101,17 @@ const sendHouseholdInvitation = async (req, res) => {
       });
     }
 
-    // 7. Generate secure invitation token
+    // 7. Generate secure token
     const token = crypto.randomBytes(32).toString("hex");
 
-    // Store only hashed token in database
     const tokenHash = crypto
       .createHash("sha256")
       .update(token)
       .digest("hex");
 
-    // Invitation expires after 48 hours
     const expiresAt = new Date(Date.now() + 48 * 60 * 60 * 1000);
 
-    // 8. Save invitation
+    // 8. Save invitation in MongoDB
     invitation = await HouseholdInvitation.create({
       household: householdId,
       name: name.trim(),
@@ -125,7 +125,7 @@ const sendHouseholdInvitation = async (req, res) => {
     const invitationLink =
       `${process.env.CLIENT_URL}/invitations/accept/${token}`;
 
-    // 10. Send invitation email
+    // 10. Prepare email HTML
     const html = `
       <div style="font-family: Arial, sans-serif; padding: 20px;">
         <h2>You are invited to join ${household.name}!</h2>
@@ -137,9 +137,7 @@ const sendHouseholdInvitation = async (req, res) => {
           on FlatMate.
         </p>
 
-        <p>
-          Click the button below to accept your invitation.
-        </p>
+        <p>Click the button below to accept your invitation.</p>
 
         <a
           href="${invitationLink}"
@@ -155,42 +153,57 @@ const sendHouseholdInvitation = async (req, res) => {
           Accept Invitation
         </a>
 
-        <p>
-          This invitation will expire in 48 hours.
-        </p>
+        <p>This invitation will expire in 48 hours.</p>
 
-        <p>If you were not expecting this invitation, you can ignore this email.</p>
+        <p>
+          If you were not expecting this invitation,
+          you can ignore this email.
+        </p>
 
         <p>Thanks,<br/>FlatMate Team</p>
       </div>
     `;
 
-    await sendEmail(
-      normalizedEmail,
-      `Invitation to join ${household.name} on FlatMate`,
-      html
+    // 11. Add email job to BullMQ queue
+    await emailQueue.add(
+      "send-email",
+      {
+        to: normalizedEmail,
+        subject: `Invitation to join ${household.name} on FlatMate`,
+        html,
+      },
+      {
+        attempts: 3,
+        backoff: {
+          type: "exponential",
+          delay: 5000,
+        },
+        removeOnComplete: true,
+        removeOnFail: false,
+      }
     );
 
-    // 11. Response
+    // 12. Return response without waiting for Gmail
     return res.status(201).json({
       success: true,
-      message: "Invitation sent successfully",
+      message: "Invitation created. Email is being processed.",
     });
 
   } catch (error) {
-    // Remove saved invitation if email sending failed
+    console.log("Send household invitation error:", error);
+
+    // Cleanup if queue submission failed
     if (invitation) {
       await HouseholdInvitation.findByIdAndDelete(invitation._id);
     }
 
-    console.log("Send household invitation error:", error);
-
     return res.status(500).json({
       success: false,
-      message: "Unable to send invitation",
+      message: "Unable to create invitation",
     });
   }
 };
+
 
 
 const verifyInvitation = async (req, res) => {

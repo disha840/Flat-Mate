@@ -1,7 +1,10 @@
+
 const express = require("express");
 const router = express.Router();
 
 const authMiddleware = require("../middlewares/auth");
+const checkHouseholdMembership = require("../middlewares/houseHoldModdleware");
+const checkPermission = require("../middlewares/permissionMiddleware");
 
 const {
   getChores,
@@ -12,18 +15,48 @@ const {
 } = require("../controllers/choresController");
 
 // Get all household chores
-router.get("/all-chores", authMiddleware, getChores);
+router.get(
+  "/all-chores",
+  authMiddleware,
+  checkHouseholdMembership,
+  checkPermission("chores:view"),
+  getChores
+);
 
-// Create chore - Admin only (checked in controller)
-router.post("/add-chore", authMiddleware, createChore);
+// Create chore
+router.post(
+  "/add-chore",
+  authMiddleware,
+  checkHouseholdMembership,
+  checkPermission("chores:create"),
+  createChore
+);
 
-// Update chore - Admin only
-router.patch("/:id/update-chore", authMiddleware, updateChore);
+// Update chore
+router.patch(
+  "/:id/update-chore",
+  authMiddleware,
+  checkHouseholdMembership,
+  checkPermission("chores:update"),
+  updateChore
+);
 
 // Complete assigned chore
-router.patch("/:id/complete", authMiddleware, completeChore);
+router.patch(
+  "/:id/complete",
+  authMiddleware,
+  checkHouseholdMembership,
+  checkPermission("chores:complete"),
+  completeChore
+);
 
-// Delete chore - Admin only
-router.delete("/:id/chore", authMiddleware, deleteChore);
+// Delete chore
+router.delete(
+  "/:id/chore",
+  authMiddleware,
+  checkHouseholdMembership,
+  checkPermission("chores:delete"),
+  deleteChore
+);
 
 module.exports = router;

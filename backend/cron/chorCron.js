@@ -1,12 +1,15 @@
 
+
 const cron = require("node-cron");
 const Chore = require("../models/Chores");
 
 const startChoreCron = () => {
   cron.schedule(
-    "*/10 * * * * *",
+    "0 0 8,20 * * *",
     async () => {
       try {
+        console.log("Chore Cron Executed:", new Date());
+
         const now = new Date();
 
         const result = await Chore.updateMany(
@@ -29,7 +32,6 @@ const startChoreCron = () => {
             `${result.modifiedCount} chores changed to pending`
           );
         }
-
       } catch (error) {
         console.error("Chore Cron Error:", error);
       }
