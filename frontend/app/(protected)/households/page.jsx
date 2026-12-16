@@ -1,5 +1,5 @@
 import HouseholdsPage from "./household";
 export const instant = false;
-export default function Household(){
+export default function households(){
     return <HouseholdsPage/>
 }

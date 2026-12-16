@@ -4,8 +4,33 @@
 
 import { useState, useEffect, useCallback } from "react";
 import api from "@/axios/api";
+import { useHousehold } from "../../context/householdContext";
+
+import {
+  Users,
+  UserPlus,
+  Search,
+  ShieldCheck,
+  Mail,
+  X,
+  Send,
+  LoaderCircle,
+  LockKeyhole,
+  CheckCircle2,
+  AlertCircle,
+  Crown,
+  RefreshCw,
+} from "lucide-react";
 
 export default function MembersPage() {
+  const {
+    hasPermission,
+    householdLoading,
+  } = useHousehold();
+
+  const canViewMembers = hasPermission("members:view");
+  const canAddMembers = hasPermission("members:add");
+
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [memberName, setMemberName] = useState("");
   const [memberEmail, setMemberEmail] = useState("");
@@ -19,15 +44,16 @@ export default function MembersPage() {
 
   const [members, setMembers] = useState([]);
 
-  // Fetch current household members
+  // Fetch household members
   const fetchMembers = useCallback(async () => {
     try {
       setFetchLoading(true);
+      setError("");
 
       const { data } = await api.get("/households/members");
 
       if (data.success) {
-        setMembers(data.members);
+        setMembers(data.members || []);
       }
     } catch (error) {
       console.log("Fetch members error:", error);
@@ -41,9 +67,17 @@ export default function MembersPage() {
     }
   }, []);
 
+  // Fetch members only if permission exists
   useEffect(() => {
-    fetchMembers();
-  }, [fetchMembers]);
+    if (householdLoading) return;
+
+    if (canViewMembers) {
+      fetchMembers();
+    } else {
+      setMembers([]);
+      setFetchLoading(false);
+    }
+  }, [householdLoading, canViewMembers, fetchMembers]);
 
   // Search members
   const filteredMembers = members.filter((member) =>
@@ -62,12 +96,31 @@ export default function MembersPage() {
     setError("");
   };
 
+  // Open invitation modal
+  const handleOpenModal = () => {
+    if (!canAddMembers) return;
+
+    setError("");
+    setSuccess("");
+    setIsModalOpen(true);
+  };
+
   // Send invitation
   const handleSubmit = async (e) => {
     e.preventDefault();
 
+    if (!canAddMembers) {
+      setError("You don't have permission to invite members.");
+      return;
+    }
+
     setError("");
     setSuccess("");
+
+    if (!memberName.trim() || !memberEmail.trim()) {
+      setError("Please fill all required fields.");
+      return;
+    }
 
     try {
       setLoading(true);
@@ -104,114 +157,183 @@ export default function MembersPage() {
     }
   };
 
+  // Household loading
+  if (householdLoading) {
+    return (
+      <div className="flex min-h-[60vh] items-center justify-center bg-[#F6F8F6] text-[#176B50]">
+        <LoaderCircle className="mr-3 h-5 w-5 animate-spin" />
+        Loading household...
+      </div>
+    );
+  }
+
+  // View permission check
+  if (!canViewMembers) {
+    return (
+      <div className="flex min-h-[60vh] items-center justify-center bg-[#F6F8F6] p-5">
+        <div className="w-full max-w-md rounded-2xl border border-gray-100 bg-white p-8 text-center shadow-sm">
+          <div className="mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-2xl bg-[#DDF2E7] text-[#176B50]">
+            <LockKeyhole size={30} />
+          </div>
+
+          <h2 className="text-xl font-bold text-[#1F2937]">
+            Access Denied
+          </h2>
+
+          <p className="mt-3 text-sm leading-6 text-gray-500">
+            You don't have permission to view household members.
+            Please contact your household admin.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <div className="min-h-screen bg-[#F6F8F6] p-5 sm:p-8">
+    <div className="min-h-screen bg-[#F6F8F6] p-5 text-[#1F2937] sm:p-8">
 
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-8">
+      <div className="mb-8 flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-[#176B50]">
+          <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-[#176B50]">
+            <Users size={16} />
+            HOUSEHOLD MANAGEMENT
+          </div>
+
+          <h1 className="text-3xl font-bold tracking-tight text-[#1F2937]">
             Members
           </h1>
 
-          <p className="text-sm text-gray-500 mt-1">
+          <p className="mt-2 text-sm text-gray-500">
             Manage your household members and invitations.
           </p>
         </div>
 
-        <button
-          onClick={() => {
-            setError("");
-            setSuccess("");
-            setIsModalOpen(true);
-          }}
-          className="flex items-center justify-center gap-2 bg-[#176B50] text-white px-5 py-3 rounded-xl hover:bg-[#12563F] transition font-medium"
-        >
-          <span className="text-lg">+</span>
-          Add Member
-        </button>
+        {canAddMembers && (
+          <button
+            onClick={handleOpenModal}
+            className="flex items-center justify-center gap-2 rounded-xl bg-[#176B50] px-5 py-3 font-semibold text-white shadow-md shadow-[#176B50]/15 transition hover:bg-[#12563F] active:scale-[0.98]"
+          >
+            <UserPlus size={18} />
+            Add Member
+          </button>
+        )}
       </div>
 
       {/* Success Message */}
       {success && (
-        <div className="mb-5 p-4 rounded-xl bg-[#DDF2E7] text-[#176B50] text-sm">
+        <div className="mb-6 flex items-center gap-3 rounded-xl border border-green-200 bg-[#DDF2E7] p-4 text-sm text-[#176B50]">
+          <CheckCircle2 size={19} className="shrink-0" />
           {success}
         </div>
       )}
 
+      {/* Error Message */}
+      {error && members.length > 0 && (
+        <div className="mb-6 flex items-center gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-600">
+          <AlertCircle size={19} className="shrink-0" />
+          {error}
+        </div>
+      )}
+
       {/* Stats */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-7">
+      <div className="mb-7 grid grid-cols-1 gap-5 sm:grid-cols-2">
 
-        <div className="bg-white rounded-2xl p-5 border border-gray-100">
-          <p className="text-sm text-gray-500">
-            Total Members
-          </p>
+        {/* Total Members */}
+        <div className="rounded-2xl border border-gray-100 bg-white p-6 shadow-sm transition hover:border-[#B9DCC9]">
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="text-sm font-medium text-gray-500">
+                Total Members
+              </p>
 
-          <h2 className="text-2xl font-bold text-[#176B50] mt-2">
-            {members.length}
-          </h2>
+              <h2 className="mt-3 text-3xl font-bold text-[#176B50]">
+                {members.length}
+              </h2>
+
+              <p className="mt-1 text-xs text-gray-400">
+                People in your household
+              </p>
+            </div>
+
+            <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#DDF2E7] text-[#176B50]">
+              <Users size={25} />
+            </div>
+          </div>
         </div>
 
-        <div className="bg-white rounded-2xl p-5 border border-gray-100">
-          <p className="text-sm text-gray-500">
-            Household Admins
-          </p>
+        {/* Household Admins */}
+        <div className="rounded-2xl border border-gray-100 bg-white p-6 shadow-sm transition hover:border-[#B9DCC9]">
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="text-sm font-medium text-gray-500">
+                Household Admins
+              </p>
 
-          <h2 className="text-2xl font-bold text-[#176B50] mt-2">
-            {
-              members.filter(
-                (m) => m.role?.toLowerCase() === "admin"
-              ).length
-            }
-          </h2>
+              <h2 className="mt-3 text-3xl font-bold text-[#176B50]">
+                {
+                  members.filter(
+                    (m) => m.role?.toLowerCase() === "admin"
+                  ).length
+                }
+              </h2>
+
+              <p className="mt-1 text-xs text-gray-400">
+                Members with admin role
+              </p>
+            </div>
+
+            <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#FFF4D8] text-[#B88625]">
+              <ShieldCheck size={25} />
+            </div>
+          </div>
         </div>
 
       </div>
 
       {/* Members List */}
-      <div className="bg-white rounded-2xl border border-gray-100 overflow-hidden">
+      <div className="overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm">
 
-        <div className="p-5 sm:p-6 border-b border-gray-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        {/* List Header */}
+        <div className="flex flex-col gap-4 border-b border-gray-100 p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
 
           <div>
-            <h2 className="font-semibold text-gray-800 text-lg">
+            <h2 className="flex items-center gap-2 text-lg font-semibold text-[#1F2937]">
+              <Users size={19} className="text-[#176B50]" />
               Household Members
             </h2>
 
-            <p className="text-sm text-gray-500 mt-1">
+            <p className="mt-1 text-sm text-gray-500">
               People who are part of your household.
             </p>
           </div>
 
-          <input
-            type="text"
-            placeholder="Search members..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="w-full sm:w-64 px-4 py-2.5 border border-gray-200 rounded-xl outline-none focus:border-[#176B50] text-sm"
-          />
+          <div className="relative w-full sm:w-72">
+            <Search
+              size={17}
+              className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400"
+            />
+
+            <input
+              type="text"
+              placeholder="Search members..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="w-full rounded-xl border border-gray-200 bg-white py-3 pl-10 pr-4 text-sm text-[#1F2937] outline-none placeholder:text-gray-400 transition focus:border-[#176B50] focus:ring-2 focus:ring-[#176B50]/10"
+            />
+          </div>
         </div>
 
+        {/* Table */}
         <div className="overflow-x-auto">
           <table className="w-full text-left">
 
-            <thead className="bg-[#F6F8F6] text-gray-500 text-sm">
+            <thead className="bg-[#F6F8F6] text-xs uppercase tracking-wider text-gray-500">
               <tr>
-                <th className="px-6 py-4 font-medium">
-                  Member
-                </th>
-
-                <th className="px-6 py-4 font-medium">
-                  Email
-                </th>
-
-                <th className="px-6 py-4 font-medium">
-                  Role
-                </th>
-
-                <th className="px-6 py-4 font-medium">
-                  Status
-                </th>
+                <th className="px-6 py-4 font-semibold">Member</th>
+                <th className="px-6 py-4 font-semibold">Email</th>
+                <th className="px-6 py-4 font-semibold">Role</th>
+                <th className="px-6 py-4 font-semibold">Status</th>
               </tr>
             </thead>
 
@@ -219,19 +341,16 @@ export default function MembersPage() {
 
               {fetchLoading ? (
                 <tr>
-                  <td
-                    colSpan="4"
-                    className="text-center py-10 text-gray-500 text-sm"
-                  >
-                    Loading members...
+                  <td colSpan="4" className="py-14 text-center">
+                    <div className="flex items-center justify-center gap-3 text-sm text-gray-500">
+                      <LoaderCircle size={19} className="animate-spin text-[#176B50]" />
+                      Loading members...
+                    </div>
                   </td>
                 </tr>
               ) : error && members.length === 0 ? (
                 <tr>
-                  <td
-                    colSpan="4"
-                    className="text-center py-10 text-red-500 text-sm"
-                  >
+                  <td colSpan="4" className="py-14 text-center text-sm text-red-500">
                     {error}
                   </td>
                 </tr>
@@ -240,26 +359,26 @@ export default function MembersPage() {
                 filteredMembers.map((member) => (
                   <tr
                     key={member._id}
-                    className="hover:bg-[#F6F8F6]"
+                    className="transition hover:bg-[#F6F8F6]"
                   >
 
                     {/* Member */}
-                    <td className="px-6 py-4">
+                    <td className="px-6 py-5">
                       <div className="flex items-center gap-3">
 
-                        <div className="w-10 h-10 rounded-full bg-[#DDF2E7] text-[#176B50] flex items-center justify-center font-semibold overflow-hidden">
+                        <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#B9DCC9] bg-[#DDF2E7] font-semibold text-[#176B50]">
                           {member.avatar ? (
                             <img
                               src={member.avatar}
                               alt={member.name}
-                              className="w-full h-full object-cover"
+                              className="h-full w-full object-cover"
                             />
                           ) : (
                             member.name?.charAt(0).toUpperCase()
                           )}
                         </div>
 
-                        <span className="font-medium text-gray-800 whitespace-nowrap">
+                        <span className="whitespace-nowrap font-medium text-[#1F2937]">
                           {member.name}
                         </span>
 
@@ -267,20 +386,31 @@ export default function MembersPage() {
                     </td>
 
                     {/* Email */}
-                    <td className="px-6 py-4 text-sm text-gray-500">
-                      {member.email}
+                    <td className="px-6 py-5">
+                      <div className="flex items-center gap-2 text-sm text-gray-500">
+                        <Mail size={15} className="shrink-0 text-[#176B50]" />
+                        {member.email}
+                      </div>
                     </td>
 
                     {/* Role */}
-                    <td className="px-6 py-4">
-                      <span className="text-sm font-medium text-gray-700">
-                        {member.role}
-                      </span>
+                    <td className="px-6 py-5">
+                      {member.role?.toLowerCase() === "admin" ? (
+                        <span className="inline-flex items-center gap-1.5 rounded-full border border-[#F0DDA9] bg-[#FFF8E7] px-3 py-1.5 text-xs font-semibold text-[#9A6A12]">
+                          <Crown size={13} />
+                          Admin
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center rounded-full border border-gray-200 bg-gray-50 px-3 py-1.5 text-xs font-medium text-gray-600">
+                          Member
+                        </span>
+                      )}
                     </td>
 
                     {/* Status */}
-                    <td className="px-6 py-4">
-                      <span className="px-3 py-1 rounded-full bg-[#DDF2E7] text-[#176B50] text-xs font-medium">
+                    <td className="px-6 py-5">
+                      <span className="inline-flex items-center gap-1.5 rounded-full border border-green-200 bg-[#DDF2E7] px-3 py-1.5 text-xs font-semibold text-[#176B50]">
+                        <span className="h-1.5 w-1.5 rounded-full bg-[#176B50]" />
                         Active
                       </span>
                     </td>
@@ -290,13 +420,24 @@ export default function MembersPage() {
 
               ) : (
                 <tr>
-                  <td
-                    colSpan="4"
-                    className="text-center py-10 text-gray-500 text-sm"
-                  >
-                    {search
-                      ? "No members found."
-                      : "No household members yet."}
+                  <td colSpan="4" className="py-14 text-center">
+                    <div className="flex flex-col items-center">
+                      <div className="mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-[#DDF2E7] text-[#176B50]">
+                        <Users size={25} />
+                      </div>
+
+                      <p className="font-medium text-[#1F2937]">
+                        {search
+                          ? "No members found."
+                          : "No household members yet."}
+                      </p>
+
+                      <p className="mt-1 text-sm text-gray-500">
+                        {search
+                          ? "Try searching with another name or email."
+                          : "Your household members will appear here."}
+                      </p>
+                    </div>
                   </td>
                 </tr>
               )}
@@ -307,26 +448,26 @@ export default function MembersPage() {
       </div>
 
       {/* Add Member Modal */}
-      {isModalOpen && (
+      {isModalOpen && canAddMembers && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-sm"
           onClick={handleCloseModal}
         >
 
           <div
-            className="bg-white w-full max-w-md rounded-2xl shadow-xl"
+            className="w-full max-w-md overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
 
             {/* Modal Header */}
-            <div className="flex items-center justify-between p-6 border-b border-gray-100">
+            <div className="flex items-center justify-between border-b border-gray-100 p-6">
 
               <div>
                 <h2 className="text-xl font-bold text-[#176B50]">
                   Add New Member
                 </h2>
 
-                <p className="text-sm text-gray-500 mt-1">
+                <p className="mt-1 text-sm text-gray-500">
                   Invite someone to your household.
                 </p>
               </div>
@@ -334,10 +475,10 @@ export default function MembersPage() {
               <button
                 onClick={handleCloseModal}
                 disabled={loading}
-                className="w-9 h-9 rounded-lg hover:bg-gray-100 text-gray-500 text-xl"
+                className="flex h-9 w-9 items-center justify-center rounded-lg text-gray-500 transition hover:bg-gray-100 hover:text-[#176B50] disabled:opacity-50"
                 aria-label="Close modal"
               >
-                ×
+                <X size={19} />
               </button>
 
             </div>
@@ -345,11 +486,11 @@ export default function MembersPage() {
             {/* Modal Form */}
             <form
               onSubmit={handleSubmit}
-              className="p-6 space-y-5"
+              className="space-y-5 p-6"
             >
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">
+                <label className="mb-2 block text-sm font-medium text-gray-700">
                   Member Name
                 </label>
 
@@ -359,12 +500,12 @@ export default function MembersPage() {
                   value={memberName}
                   onChange={(e) => setMemberName(e.target.value)}
                   required
-                  className="w-full px-4 py-3 border border-gray-200 rounded-xl outline-none focus:border-[#176B50] text-sm"
+                  className="w-full rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm text-[#1F2937] outline-none placeholder:text-gray-400 transition focus:border-[#176B50] focus:ring-2 focus:ring-[#176B50]/10"
                 />
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">
+                <label className="mb-2 block text-sm font-medium text-gray-700">
                   Email Address
                 </label>
 
@@ -374,18 +515,21 @@ export default function MembersPage() {
                   value={memberEmail}
                   onChange={(e) => setMemberEmail(e.target.value)}
                   required
-                  className="w-full px-4 py-3 border border-gray-200 rounded-xl outline-none focus:border-[#176B50] text-sm"
+                  className="w-full rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm text-[#1F2937] outline-none placeholder:text-gray-400 transition focus:border-[#176B50] focus:ring-2 focus:ring-[#176B50]/10"
                 />
               </div>
 
               {error && (
-                <div className="bg-red-50 text-red-600 p-3 rounded-xl text-sm">
+                <div className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-600">
+                  <AlertCircle size={17} className="shrink-0" />
                   {error}
                 </div>
               )}
 
-              <div className="bg-[#F6F8F6] rounded-xl p-4">
-                <p className="text-sm text-gray-600">
+              <div className="flex gap-3 rounded-xl border border-[#D5EBDD] bg-[#F0F8F3] p-4">
+                <Mail size={19} className="mt-0.5 shrink-0 text-[#176B50]" />
+
+                <p className="text-sm leading-6 text-gray-600">
                   An invitation will be sent to this email address so
                   the person can join your household.
                 </p>
@@ -398,7 +542,7 @@ export default function MembersPage() {
                   type="button"
                   onClick={handleCloseModal}
                   disabled={loading}
-                  className="flex-1 py-3 rounded-xl border border-gray-200 text-gray-600 font-medium hover:bg-gray-50 transition disabled:opacity-50"
+                  className="flex-1 rounded-xl border border-gray-200 py-3 font-medium text-gray-600 transition hover:bg-gray-50 disabled:opacity-50"
                 >
                   Cancel
                 </button>
@@ -406,9 +550,19 @@ export default function MembersPage() {
                 <button
                   type="submit"
                   disabled={loading}
-                  className="flex-1 flex items-center justify-center gap-2 py-3 rounded-xl bg-[#176B50] text-white font-medium hover:bg-[#12563F] transition disabled:opacity-60"
+                  className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-[#176B50] py-3 font-semibold text-white transition hover:bg-[#12563F] disabled:cursor-not-allowed disabled:opacity-60"
                 >
-                  {loading ? "Sending..." : "Send Invitation"}
+                  {loading ? (
+                    <>
+                      <LoaderCircle size={17} className="animate-spin" />
+                      Sending...
+                    </>
+                  ) : (
+                    <>
+                      <Send size={17} />
+                      Send Invitation
+                    </>
+                  )}
                 </button>
 
               </div>

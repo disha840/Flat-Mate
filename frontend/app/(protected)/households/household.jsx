@@ -2,11 +2,27 @@
 "use client";
 
 import { useHousehold } from "../../context/householdContext";
-
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import api from "@/axios/api";
+
+import {
+  House,
+  Plus,
+  MapPin,
+  ArrowRight,
+  Check,
+  LoaderCircle,
+  RefreshCw,
+  Users,
+  ShieldCheck,
+  Sparkles,
+  Home,
+  Wallet,
+  Building2,
+  Trash2,
+} from "lucide-react";
 
 export default function HouseholdsPage() {
   const router = useRouter();
@@ -21,8 +37,9 @@ export default function HouseholdsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [enteringId, setEnteringId] = useState(null);
+  const [deletingId, setDeletingId] = useState(null);
 
-  // Get My Households API
+  // GET MY HOUSEHOLDS
   const getMyHouseholds = async () => {
     try {
       setLoading(true);
@@ -49,7 +66,7 @@ export default function HouseholdsPage() {
     getMyHouseholds();
   }, []);
 
-  // Enter Selected Household
+  // ENTER SELECTED HOUSEHOLD
   const handleSelectHousehold = async (householdId) => {
     try {
       setEnteringId(householdId);
@@ -57,6 +74,8 @@ export default function HouseholdsPage() {
       const result = await enterHousehold(householdId);
 
       if (result.success) {
+        localStorage.setItem("householdId", householdId);
+        console.log(result)
         router.push("/dashboard");
       } else {
         alert(result.message || "Unable to enter household");
@@ -69,193 +88,362 @@ export default function HouseholdsPage() {
     }
   };
 
+  // DELETE HOUSEHOLD - ADMIN ONLY
+  const handleDeleteHousehold = async (household) => {
+    try {
+      // Only admin can delete
+      if (household.role !== "admin") {
+        return;
+      }
+
+      // API gets household ID from lastActiveHousehold
+      const isCurrentHousehold =
+        activeHouseholdId === household._id.toString();
+
+      if (!isCurrentHousehold) {
+        alert("Please enter this household before deleting it.");
+        return;
+      }
+
+      // Confirmation
+      const confirmed = window.confirm(
+        `Are you sure you want to permanently delete "${household.name}"?\n\nAll members, expenses, chores, settlements and related data will be deleted.\n\nThis action cannot be undone.`
+      );
+
+      if (!confirmed) return;
+
+      setDeletingId(household._id);
+
+      const response = await api.delete(
+        "/households/delete-household"
+      );
+
+      if (response.data.success) {
+        localStorage.removeItem("householdId");
+
+        alert("Household deleted successfully!");
+
+        // Refresh page and household data
+        window.location.reload();
+      }
+    } catch (error) {
+      console.error("Delete Household Error:", error);
+
+      alert(
+        error.response?.data?.message ||
+          "Failed to delete household"
+      );
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  const activeHouseholdId =
+    currentHousehold?._id?.toString();
+
   return (
-    <div className="min-h-screen bg-[#F6F8F6] text-[#1E3028]">
+    <div className="relative min-h-screen overflow-hidden bg-[#F1F0E9] text-[#20382F]">
 
-      {/* Navbar */}
-      <nav className="h-[76px] px-6 md:px-12 flex items-center justify-between border-b border-[#E5ECE7] bg-white">
-        <Link href="/" className="flex items-center gap-2">
-          <div className="w-10 h-10 rounded-xl bg-[#176B50] text-white flex items-center justify-center text-xl font-bold">
-            F
-          </div>
+      {/* BACKGROUND DECORATION */}
+      <div className="pointer-events-none absolute -right-40 -top-40 h-[480px] w-[480px] rounded-full bg-[#D7E2D7]/70 blur-3xl" />
 
-          <span className="text-2xl font-bold text-[#176B50]">
-            FlatMate
-          </span>
-        </Link>
+      <div className="pointer-events-none absolute -left-40 top-[550px] h-[400px] w-[400px] rounded-full bg-[#E8D4CA]/35 blur-3xl" />
 
-        <p className="text-sm text-gray-500 hidden sm:block">
-          Your home, better together.
-        </p>
-      </nav>
+      <main className="relative z-10 mx-auto max-w-[1200px] px-5 py-12 md:px-8 md:py-16 lg:px-10">
 
-      <main className="max-w-6xl mx-auto px-5 py-12 md:py-16">
+        {/* PAGE HEADING */}
+        <div className="mb-10 flex flex-col justify-between gap-6 md:flex-row md:items-end">
 
-        {/* Heading */}
-        <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-5 mb-10">
           <div>
-            <span className="inline-block bg-[#DDF2E7] text-[#176B50] px-4 py-2 rounded-full text-xs font-semibold mb-4">
+            <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-[#C9D6CA] bg-[#E3EAE1] px-4 py-2 text-[11px] font-bold tracking-[1.5px] text-[#355B48]">
+              <Sparkles size={13} />
               YOUR SPACES
-            </span>
+            </div>
 
-            <h1 className="text-3xl md:text-4xl font-bold">
-              Choose Your Household
+            <h1 className="max-w-2xl text-3xl font-bold leading-tight tracking-tight text-[#20382F] sm:text-4xl md:text-[46px]">
+              Every home has a story.
+              <span className="block text-[#B77D65]">
+                Choose yours.
+              </span>
             </h1>
 
-            <p className="text-gray-500 mt-3">
-              Select a household to manage your shared living space.
+            <p className="mt-4 max-w-xl text-sm leading-7 text-[#68776C] sm:text-base">
+              Manage your shared living spaces, stay connected
+              with your flatmates, and make everyday living easier.
             </p>
           </div>
 
           <button
             onClick={() => router.push("/onboarding")}
-            className="bg-[#176B50] hover:bg-[#12573F] text-white px-6 py-3 rounded-xl font-semibold transition"
+            className="group flex w-fit items-center gap-2.5 rounded-xl bg-[#20382F] px-6 py-3.5 text-sm font-semibold text-white shadow-lg shadow-[#20382F]/20 transition duration-300 hover:-translate-y-1 hover:bg-[#315744] hover:shadow-xl"
           >
-            + Add a Household
+            <Plus size={18} />
+            Add a Household
+            <ArrowRight
+              size={16}
+              className="transition-transform group-hover:translate-x-1"
+            />
           </button>
         </div>
 
-        {/* Current Household Message */}
+        {/* CURRENT HOUSEHOLD */}
         {!householdLoading && currentHousehold && (
-          <div className="mb-8 rounded-xl border border-[#B7DCCB] bg-[#DDF2E7] p-5">
-            <p className="font-semibold text-[#176B50]">
-              You are currently inside: {currentHousehold.name}
-            </p>
+          <div className="mb-9 flex flex-col gap-4 rounded-2xl border border-[#C6D5C8] bg-[#E3EAE1] p-5 sm:flex-row sm:items-center">
 
-            <p className="text-sm text-[#176B50] mt-1">
-              To enter another household, please exit your current
-              household first using the Exit Household button.
-            </p>
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-[#20382F] text-white shadow-sm">
+              <House size={22} />
+            </div>
+
+            <div className="flex-1">
+              <p className="text-sm font-bold text-[#20382F]">
+                Currently active household
+              </p>
+
+              <p className="mt-1 text-sm text-[#617267]">
+                You are currently inside{" "}
+                <span className="font-bold text-[#20382F]">
+                  {currentHousehold.name}
+                </span>
+                . Exit your current household before switching to another one.
+              </p>
+            </div>
+
+            <div className="flex w-fit items-center gap-2 rounded-full bg-white px-3 py-2 text-xs font-bold text-[#315744]">
+              <Check size={14} />
+              Active
+            </div>
           </div>
         )}
 
-        {/* Loading */}
+        {/* LOADING */}
         {loading && (
-          <div className="py-24 text-center">
-            <div className="w-10 h-10 border-4 border-[#DDF2E7] border-t-[#176B50] rounded-full animate-spin mx-auto"></div>
+          <div className="rounded-3xl border border-[#DCE3DA] bg-white py-24 text-center shadow-sm">
+            <LoaderCircle
+              size={36}
+              className="mx-auto animate-spin text-[#315744]"
+            />
 
-            <p className="text-gray-500 mt-4">
-              Loading your households...
+            <p className="mt-5 text-sm font-medium text-[#68776C]">
+              Preparing your spaces...
             </p>
           </div>
         )}
 
-        {/* Error */}
+        {/* ERROR */}
         {!loading && error && (
-          <div className="bg-red-50 border border-red-200 rounded-xl p-5 text-center">
-            <p className="text-red-600">{error}</p>
+          <div className="rounded-2xl border border-red-200 bg-red-50 p-8 text-center">
+            <p className="font-semibold text-red-700">
+              {error}
+            </p>
 
             <button
               onClick={getMyHouseholds}
-              className="mt-3 text-[#176B50] font-semibold hover:underline"
+              className="mt-5 inline-flex items-center gap-2 rounded-xl bg-[#20382F] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#315744]"
             >
+              <RefreshCw size={15} />
               Try Again
             </button>
           </div>
         )}
 
-        {/* Household Cards */}
+        {/* HOUSEHOLD CARDS */}
         {!loading && !error && households.length > 0 && (
           <>
-            <div className="flex items-center justify-between mb-6">
-              <h2 className="text-xl font-bold">
-                Your Households
-              </h2>
+            <div className="mb-6 flex items-center justify-between">
+              <div>
+                <h2 className="text-xl font-bold text-[#20382F]">
+                  Your Households
+                </h2>
 
-              <span className="text-sm text-gray-500">
+                <p className="mt-1 text-xs text-[#78877B]">
+                  All the spaces you're connected to.
+                </p>
+              </div>
+
+              <div className="rounded-full border border-[#DCE3DA] bg-white px-4 py-2 text-xs font-semibold text-[#53675A]">
                 {households.length}{" "}
-                {households.length === 1
-                  ? "Household"
-                  : "Households"}
-              </span>
+                {households.length === 1 ? "Space" : "Spaces"}
+              </div>
             </div>
 
-            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
-              {households.map((household) => {
+            <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
 
+              {households.map((household) => {
                 const isCurrentHousehold =
-                  currentHousehold?._id?.toString() ===
-                  household._id.toString();
+                  activeHouseholdId === household._id.toString();
 
                 const isBlocked =
-                  currentHousehold &&
-                  !isCurrentHousehold;
+                  currentHousehold && !isCurrentHousehold;
+
+                const isEntering =
+                  enteringId === household._id;
+
+                const isDeleting =
+                  deletingId === household._id;
+
+                const isAdmin =
+                  household.role === "admin";
 
                 return (
                   <div
                     key={household._id}
-                    className={`bg-white border rounded-2xl p-6 transition-all ${
+                    className={`group relative overflow-hidden rounded-3xl border bg-white p-6 transition-all duration-300 ${
                       isCurrentHousehold
-                        ? "border-[#176B50] shadow-md"
-                        : "border-[#E3EBE5] hover:border-[#176B50] hover:shadow-lg hover:shadow-[#176B50]/10"
+                        ? "border-[#315744] shadow-lg shadow-[#20382F]/10"
+                        : "border-[#DCE3DA] shadow-sm hover:-translate-y-1 hover:border-[#91A996] hover:shadow-xl hover:shadow-[#20382F]/10"
                     }`}
                   >
-                    <div className="flex items-center justify-between mb-6">
-                      <div className="w-14 h-14 rounded-2xl bg-[#DDF2E7] text-[#176B50] flex items-center justify-center text-3xl">
-                        🏠
+
+                    {/* CARD DECORATION */}
+                    <div className="pointer-events-none absolute -right-10 -top-10 h-36 w-36 rounded-full bg-[#E3EAE1] transition-transform duration-500 group-hover:scale-125" />
+
+                    <div className="relative">
+
+                      {/* CARD TOP */}
+                      <div className="mb-7 flex items-center justify-between">
+
+                        <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#20382F] text-white shadow-md shadow-[#20382F]/15 transition duration-300 group-hover:rotate-[-5deg]">
+                          <Building2 size={25} strokeWidth={1.7} />
+                        </div>
+
+                        <span
+                          className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[10px] font-bold tracking-wider ${
+                            isAdmin
+                              ? "bg-[#E3EAE1] text-[#315744]"
+                              : "bg-[#F3E5DC] text-[#A76D55]"
+                          }`}
+                        >
+                          {isAdmin ? (
+                            <ShieldCheck size={13} />
+                          ) : (
+                            <Users size={13} />
+                          )}
+
+                          {isAdmin ? "ADMIN" : "MEMBER"}
+                        </span>
                       </div>
 
-                      <span
-                        className={`text-xs font-semibold px-3 py-1.5 rounded-full ${
-                          household.role === "admin"
-                            ? "bg-[#DDF2E7] text-[#176B50]"
-                            : "bg-[#FBF2DD] text-[#A77B22]"
-                        }`}
-                      >
-                        {household.role === "admin"
-                          ? "ADMIN"
-                          : "MEMBER"}
-                      </span>
-                    </div>
+                      {/* NAME */}
+                      <h3 className="truncate text-xl font-bold text-[#20382F]">
+                        {household.name}
+                      </h3>
 
-                    <h3 className="text-xl font-bold mb-2">
-                      {household.name}
-                    </h3>
+                      {/* ADDRESS */}
+                      <div className="mt-3 flex min-h-[42px] items-start gap-2 text-sm text-[#78877B]">
+                        <MapPin
+                          size={16}
+                          className="mt-0.5 shrink-0 text-[#C88768]"
+                        />
 
-                    <p className="text-sm text-gray-500 min-h-10">
-                      {household.address || "No address added"}
-                    </p>
+                        <p className="line-clamp-2">
+                          {household.address || "No address added"}
+                        </p>
+                      </div>
 
-                    <div className="border-t border-gray-100 mt-5 pt-4 mb-5">
-                      <p className="text-sm text-gray-500">
-                        Currency:{" "}
-                        <span className="font-semibold text-gray-700">
+                      {/* DETAILS */}
+                      <div className="my-6 flex items-center justify-between border-y border-[#E9EDE7] py-4">
+
+                        <div className="flex items-center gap-2 text-xs text-[#78877B]">
+                          <Wallet size={16} className="text-[#B77D65]" />
+                          Currency
+                        </div>
+
+                        <span className="rounded-lg bg-[#E3EAE1] px-3 py-1.5 text-xs font-bold text-[#315744]">
                           {household.currency || "INR"}
                         </span>
-                      </p>
+                      </div>
+
+                      {/* ENTER BUTTON */}
+                      <button
+                        onClick={() =>
+                          handleSelectHousehold(household._id)
+                        }
+                        disabled={
+                          enteringId !== null ||
+                          deletingId !== null ||
+                          householdLoading ||
+                          isBlocked ||
+                          isCurrentHousehold
+                        }
+                        className={`flex w-full items-center justify-center gap-2 rounded-xl py-3.5 text-sm font-semibold transition-all duration-300 ${
+                          isCurrentHousehold
+                            ? "cursor-default border border-[#C9D8CB] bg-[#E3EAE1] text-[#315744]"
+                            : isBlocked
+                            ? "cursor-not-allowed bg-[#ECEEEA] text-[#A2AAA2]"
+                            : "bg-[#20382F] text-white shadow-md shadow-[#20382F]/15 hover:-translate-y-0.5 hover:bg-[#315744] hover:shadow-lg disabled:cursor-not-allowed disabled:opacity-60"
+                        }`}
+                      >
+                        {isEntering ? (
+                          <>
+                            <LoaderCircle
+                              size={17}
+                              className="animate-spin"
+                            />
+                            Entering...
+                          </>
+                        ) : isCurrentHousehold ? (
+                          <>
+                            <Check size={17} />
+                            Current Household
+                          </>
+                        ) : isBlocked ? (
+                          "Exit Current Household First"
+                        ) : (
+                          <>
+                            Enter Household
+                            <ArrowRight
+                              size={17}
+                              className="transition-transform group-hover:translate-x-1"
+                            />
+                          </>
+                        )}
+                      </button>
+
+                      {/* DELETE HOUSEHOLD - ADMIN ONLY */}
+                      {isAdmin && (
+                        <button
+                          onClick={() =>
+                            handleDeleteHousehold(household)
+                          }
+                          disabled={
+                            deletingId !== null ||
+                            enteringId !== null ||
+                            !isCurrentHousehold ||
+                            householdLoading
+                          }
+                          className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl border border-red-200 bg-red-50 py-3.5 text-sm font-semibold text-red-600 transition-all duration-300 hover:border-red-300 hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          {isDeleting ? (
+                            <>
+                              <LoaderCircle
+                                size={17}
+                                className="animate-spin"
+                              />
+                              Deleting...
+                            </>
+                          ) : (
+                            <>
+                              <Trash2 size={17} />
+                              Delete Household
+                            </>
+                          )}
+                        </button>
+                      )}
+
+                      {/* BLOCKED MESSAGE */}
+                      {isBlocked && (
+                        <p className="mt-3 text-center text-[11px] text-[#B77D65]">
+                          Exit your current household before switching.
+                        </p>
+                      )}
+
+                      {isAdmin && !isCurrentHousehold && (
+                        <p className="mt-3 text-center text-[11px] text-[#78877B]">
+                          Enter this household to delete it.
+                        </p>
+                      )}
+
                     </div>
-
-                    <button
-                      onClick={() =>
-                        handleSelectHousehold(household._id)
-                      }
-                      disabled={
-                        enteringId !== null ||
-                        householdLoading ||
-                        isBlocked ||
-                        isCurrentHousehold
-                      }
-                      className={`w-full py-3 rounded-xl font-semibold transition ${
-                        isCurrentHousehold
-                          ? "bg-[#DDF2E7] text-[#176B50] cursor-default"
-                          : isBlocked
-                          ? "bg-gray-100 text-gray-400 cursor-not-allowed"
-                          : "bg-[#176B50] hover:bg-[#12573F] text-white disabled:opacity-60 disabled:cursor-not-allowed"
-                      }`}
-                    >
-                      {enteringId === household._id
-                        ? "Entering..."
-                        : isCurrentHousehold
-                        ? "✓ Current Household"
-                        : "Enter Household →"}
-                    </button>
-
-                    {/* Blocked Message */}
-                    {isBlocked && (
-                      <p className="text-xs text-red-500 mt-3 text-center">
-                        Exit your current household first.
-                      </p>
-                    )}
                   </div>
                 );
               })}
@@ -263,26 +451,47 @@ export default function HouseholdsPage() {
           </>
         )}
 
-        {/* Empty State */}
+        {/* EMPTY STATE */}
         {!loading && !error && households.length === 0 && (
-          <div className="bg-white border border-dashed border-[#B7DCCB] rounded-2xl px-6 py-16 text-center">
-            <div className="text-5xl mb-5">🏡</div>
+          <div className="overflow-hidden rounded-3xl border border-dashed border-[#AFC3B1] bg-white px-6 py-20 text-center shadow-sm">
 
-            <h2 className="text-2xl font-bold">
-              No Households Yet
-            </h2>
+            <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-[28px] bg-[#20382F] text-white shadow-lg shadow-[#20382F]/15">
+              <Home size={38} strokeWidth={1.5} />
+            </div>
 
-            <p className="text-gray-500 mt-3 max-w-md mx-auto leading-6">
-              You haven't created or joined any household yet.
-              Create your own household or join an existing one to get started.
-            </p>
+            <div className="mx-auto mt-7 max-w-lg">
+              <div className="mb-3 inline-flex items-center gap-2 rounded-full bg-[#F3E5DC] px-3 py-1.5 text-[10px] font-bold tracking-widest text-[#A76D55]">
+                <Sparkles size={12} />
+                A FRESH START
+              </div>
 
-            <button
-              onClick={() => router.push("/onboarding")}
-              className="mt-7 bg-[#176B50] hover:bg-[#12573F] text-white px-7 py-3 rounded-xl font-semibold transition"
-            >
-              Create or Join Household →
-            </button>
+              <h2 className="text-2xl font-bold text-[#20382F] sm:text-3xl">
+                Your space is waiting.
+              </h2>
+
+              <p className="mt-4 text-sm leading-7 text-[#78877B]">
+                You haven't created or joined any household yet.
+                Create your own space or join an existing one and
+                start making shared living simpler.
+              </p>
+
+              <button
+                onClick={() => router.push("/onboarding")}
+                className="mt-8 inline-flex items-center gap-2 rounded-xl bg-[#20382F] px-7 py-3.5 text-sm font-semibold text-white shadow-lg shadow-[#20382F]/20 transition duration-300 hover:-translate-y-1 hover:bg-[#315744]"
+              >
+                <Plus size={18} />
+                Create or Join Household
+                <ArrowRight size={16} />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* FOOTER NOTE */}
+        {!loading && !error && households.length > 0 && (
+          <div className="mt-10 flex items-center justify-center gap-2 text-center text-xs text-[#78877B]">
+            <House size={14} className="text-[#C88768]" />
+            <span>Good homes are built together.</span>
           </div>
         )}
 

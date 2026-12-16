@@ -1,4 +1,5 @@
 
+
 "use client";
 
 import Link from "next/link";
@@ -20,8 +21,48 @@ export default function Register({ onClose, onSuccess }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
+  // Password validation
+  const passwordRules = {
+    minLength: formData.password.length >= 6,
+    maxLength: formData.password.length <= 10,
+    lowercase: /[a-z]/.test(formData.password),
+    uppercase: /[A-Z]/.test(formData.password),
+    special: /[^A-Za-z0-9]/.test(formData.password),
+  };
+
+  const passwordValid =
+    passwordRules.minLength &&
+    passwordRules.maxLength &&
+    passwordRules.lowercase &&
+    passwordRules.uppercase &&
+    passwordRules.special;
+
+  const completedRules = Object.values(passwordRules).filter(Boolean).length;
+
+  const passwordStrength =
+    !formData.password
+      ? ""
+      : passwordValid
+      ? "Strong Password"
+      : completedRules >= 3
+      ? "Medium Password"
+      : "Weak Password";
+
+  // Confirm password validation
+  const confirmPasswordMismatch =
+    formData.confirmPassword.length > 0 &&
+    !formData.password.startsWith(formData.confirmPassword);
+
+  const passwordsMatch =
+    formData.confirmPassword.length > 0 &&
+    formData.password === formData.confirmPassword;
+
   const handleChange = (e) => {
     const { name, value } = e.target;
+
+    if (name === "password" && value.length > 10) {
+      return;
+    }
 
     setFormData((prev) => ({
       ...prev,
@@ -43,13 +84,15 @@ export default function Register({ onClose, onSuccess }) {
       return;
     }
 
-    if (formData.password !== formData.confirmPassword) {
-      setError("Passwords do not match.");
+    if (!passwordValid) {
+      setError(
+        "Password must contain uppercase, lowercase and special characters, with 6-10 characters."
+      );
       return;
     }
 
-    if (formData.password.length < 6) {
-      setError("Password must be at least 6 characters.");
+    if (formData.password !== formData.confirmPassword) {
+      setError("Passwords do not match.");
       return;
     }
 
@@ -75,17 +118,14 @@ export default function Register({ onClose, onSuccess }) {
         throw new Error(data.message || "Registration failed.");
       }
 
-      // Backend response: data.data.user
       const registeredUser = data.data?.user;
 
       if (!registeredUser) {
         throw new Error("User data was not returned by the server.");
       }
 
-      // Update AuthContext
       login(registeredUser);
 
-      // Reset form
       setFormData({
         name: "",
         email: "",
@@ -93,22 +133,22 @@ export default function Register({ onClose, onSuccess }) {
         confirmPassword: "",
       });
 
-      // Close modal
       onClose?.();
 
-      // Invitation flow vs normal signup flow
       if (onSuccess) {
         onSuccess();
       } else {
         router.replace("/onboarding");
       }
-
     } catch (err) {
       setError(err.message || "Something went wrong. Please try again.");
     } finally {
       setLoading(false);
     }
   };
+
+  const ruleClass = (valid) =>
+    valid ? "text-green-600" : "text-gray-400";
 
   return (
     <div
@@ -140,7 +180,6 @@ export default function Register({ onClose, onSuccess }) {
           </p>
         </Link>
 
-        {/* Signup Card */}
         <div className="rounded-2xl border border-[#E8EEE9] bg-white p-4 sm:p-5">
 
           {/* Heading */}
@@ -158,7 +197,7 @@ export default function Register({ onClose, onSuccess }) {
             </p>
           </div>
 
-          {/* Error Message */}
+          {/* Error */}
           {error && (
             <div className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-600">
               {error}
@@ -181,7 +220,7 @@ export default function Register({ onClose, onSuccess }) {
                 onChange={handleChange}
                 placeholder="Enter your full name"
                 autoComplete="name"
-                className="w-full rounded-xl border border-[#DDE5DF] px-4 py-2.5 text-sm text-gray-700 outline-none transition placeholder:text-gray-400 focus:border-[#176B50] focus:ring-2 focus:ring-[#176B50]/10"
+                className="w-full rounded-xl border border-[#DDE5DF] px-4 py-2.5 text-sm text-gray-700 outline-none transition focus:border-[#176B50] focus:ring-2 focus:ring-[#176B50]/10"
               />
             </div>
 
@@ -198,7 +237,7 @@ export default function Register({ onClose, onSuccess }) {
                 onChange={handleChange}
                 placeholder="Enter your email"
                 autoComplete="email"
-                className="w-full rounded-xl border border-[#DDE5DF] px-4 py-2.5 text-sm text-gray-700 outline-none transition placeholder:text-gray-400 focus:border-[#176B50] focus:ring-2 focus:ring-[#176B50]/10"
+                className="w-full rounded-xl border border-[#DDE5DF] px-4 py-2.5 text-sm text-gray-700 outline-none transition focus:border-[#176B50] focus:ring-2 focus:ring-[#176B50]/10"
               />
             </div>
 
@@ -215,8 +254,74 @@ export default function Register({ onClose, onSuccess }) {
                 onChange={handleChange}
                 placeholder="Create a password"
                 autoComplete="new-password"
-                className="w-full rounded-xl border border-[#DDE5DF] px-4 py-2.5 text-sm text-gray-700 outline-none transition placeholder:text-gray-400 focus:border-[#176B50] focus:ring-2 focus:ring-[#176B50]/10"
+                maxLength={10}
+                className="w-full rounded-xl border border-[#DDE5DF] px-4 py-2.5 text-sm text-gray-700 outline-none transition focus:border-[#176B50] focus:ring-2 focus:ring-[#176B50]/10"
               />
+
+              {/* Password Strength */}
+              {formData.password && (
+                <div className="mt-2">
+
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold text-gray-500">
+                      Password Strength
+                    </span>
+
+                    <span
+                      className={`text-xs font-bold ${
+                        passwordValid
+                          ? "text-green-600"
+                          : completedRules >= 3
+                          ? "text-yellow-600"
+                          : "text-red-500"
+                      }`}
+                    >
+                      {passwordStrength}
+                    </span>
+                  </div>
+
+                  {/* Strength Bar */}
+                  <div className="mt-1 flex gap-1">
+                    {[1, 2, 3, 4, 5].map((item) => (
+                      <div
+                        key={item}
+                        className={`h-1.5 flex-1 rounded-full ${
+                          item <= completedRules
+                            ? passwordValid
+                              ? "bg-green-500"
+                              : completedRules >= 3
+                              ? "bg-yellow-500"
+                              : "bg-red-500"
+                            : "bg-gray-200"
+                        }`}
+                      />
+                    ))}
+                  </div>
+
+                  {/* Password Rules */}
+                  <div className="mt-2 grid grid-cols-2 gap-1 text-[11px]">
+                    <p className={ruleClass(passwordRules.minLength)}>
+                      {passwordRules.minLength ? "✓" : "○"} Min 6 characters
+                    </p>
+
+                    <p className={ruleClass(passwordRules.maxLength)}>
+                      {passwordRules.maxLength ? "✓" : "○"} Max 10 characters
+                    </p>
+
+                    <p className={ruleClass(passwordRules.lowercase)}>
+                      {passwordRules.lowercase ? "✓" : "○"} One lowercase (a-z)
+                    </p>
+
+                    <p className={ruleClass(passwordRules.uppercase)}>
+                      {passwordRules.uppercase ? "✓" : "○"} One uppercase (A-Z)
+                    </p>
+
+                    <p className={ruleClass(passwordRules.special)}>
+                      {passwordRules.special ? "✓" : "○"} One special character
+                    </p>
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Confirm Password */}
@@ -232,11 +337,31 @@ export default function Register({ onClose, onSuccess }) {
                 onChange={handleChange}
                 placeholder="Confirm your password"
                 autoComplete="new-password"
-                className="w-full rounded-xl border border-[#DDE5DF] px-4 py-2.5 text-sm text-gray-700 outline-none transition placeholder:text-gray-400 focus:border-[#176B50] focus:ring-2 focus:ring-[#176B50]/10"
+                maxLength={10}
+                className={`w-full rounded-xl border px-4 py-2.5 text-sm text-gray-700 outline-none transition focus:ring-2 ${
+                  confirmPasswordMismatch
+                    ? "border-red-400 focus:border-red-500 focus:ring-red-100"
+                    : passwordsMatch
+                    ? "border-green-400 focus:border-green-500 focus:ring-green-100"
+                    : "border-[#DDE5DF] focus:border-[#176B50] focus:ring-[#176B50]/10"
+                }`}
               />
+
+              {/* Live Mismatch Warning */}
+              {confirmPasswordMismatch && (
+                <p className="mt-1 text-xs font-semibold text-red-500">
+                  ✕ Password does not match.
+                </p>
+              )}
+
+              {passwordsMatch && (
+                <p className="mt-1 text-xs font-semibold text-green-600">
+                  ✓ Passwords match!
+                </p>
+              )}
             </div>
 
-            {/* Submit Button */}
+            {/* Submit */}
             <button
               type="submit"
               disabled={loading}

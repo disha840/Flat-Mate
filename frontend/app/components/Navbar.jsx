@@ -1,32 +1,62 @@
-
-
 "use client";
 
 import Link from "next/link";
 import Login from "../components/log-in";
 import Register from "../components/register";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useAuth } from "../context/authcontext";
+import { useHousehold } from "../context/householdContext";
 import { useRouter } from "next/navigation";
 import axios from "axios";
 import socket from "../lib/socket";
+
+import {
+  House,
+  Bell,
+  UserRound,
+  LogOut,
+  ChevronDown,
+  Menu,
+  X,
+  ArrowRight,
+  Settings,
+} from "lucide-react";
 
 export default function Navbar() {
   const [showlogin, setShowLogin] = useState(false);
   const [showRegister, setShowRegister] = useState(false);
   const [showProfileMenu, setShowProfileMenu] = useState(false);
-
-  // Notification states
   const [showNotifications, setShowNotifications] = useState(false);
+  const [showMobileMenu, setShowMobileMenu] = useState(false);
+
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [notificationLoading, setNotificationLoading] = useState(false);
 
   const { user, logout, authLoading } = useAuth();
-  const router = useRouter();
+  const { householdId, currentHousehold } = useHousehold();
 
-  // Fetch notifications from database
-  const fetchNotifications = async () => {
+  const router = useRouter();
+  const requestIdRef = useRef(0);
+
+  const selectedHousehold = householdId || currentHousehold;
+
+  const activeHouseholdId =
+    selectedHousehold && typeof selectedHousehold === "object"
+      ? selectedHousehold._id
+      : selectedHousehold;
+
+  // FETCH NOTIFICATIONS
+  const fetchNotifications = useCallback(async () => {
+    const currentRequestId = ++requestIdRef.current;
+
+    if (!user || !activeHouseholdId) {
+      setNotifications([]);
+      setUnreadCount(0);
+      setNotificationLoading(false);
+      return;
+    }
+
     try {
       setNotificationLoading(true);
 
@@ -35,55 +65,64 @@ export default function Navbar() {
         { withCredentials: true }
       );
 
+      if (currentRequestId !== requestIdRef.current) return;
+
       setNotifications(response.data.notifications || []);
       setUnreadCount(response.data.unreadCount || 0);
-
     } catch (error) {
-      console.error("Fetch notifications:", error);
+      if (currentRequestId === requestIdRef.current) {
+        console.error("Fetch notifications:", error);
+      }
     } finally {
-      setNotificationLoading(false);
+      if (currentRequestId === requestIdRef.current) {
+        setNotificationLoading(false);
+      }
     }
-  };
+  }, [user, activeHouseholdId]);
 
-  // Socket connection and real-time notifications
+  // HOUSEHOLD CHANGE
   useEffect(() => {
-    if (authLoading || !user) {
+    requestIdRef.current++;
+
+    setNotifications([]);
+    setUnreadCount(0);
+    setShowNotifications(false);
+
+    if (authLoading || !user || !activeHouseholdId) {
+      setNotificationLoading(false);
+      return;
+    }
+
+    fetchNotifications();
+  }, [user, authLoading, activeHouseholdId, fetchNotifications]);
+
+  // SOCKET NOTIFICATIONS
+  useEffect(() => {
+    if (authLoading) return;
+
+    if (!user) {
       socket.disconnect();
       setNotifications([]);
       setUnreadCount(0);
       return;
     }
 
-    // Fetch old notifications
-    fetchNotifications();
-
-    // Listen for new notifications
-    const handleNewNotification = (notification) => {
-      setNotifications((prev) => {
-        // Avoid duplicate notifications
-        if (prev.some((item) => item._id === notification._id)) {
-          return prev;
-        }
-
-        return [notification, ...prev].slice(0, 50);
-      });
-
-      setUnreadCount((prev) => prev + 1);
+    const handleNewNotification = () => {
+      fetchNotifications();
     };
 
     socket.on("newNotification", handleNewNotification);
 
-    // Connect socket
-    socket.connect();
+    if (!socket.connected) {
+      socket.connect();
+    }
 
     return () => {
       socket.off("newNotification", handleNewNotification);
-      socket.disconnect();
     };
+  }, [user, authLoading, fetchNotifications]);
 
-  }, [user, authLoading]);
-
-  // Mark notification as read
+  // MARK NOTIFICATION AS READ
   const handleNotificationClick = async (notification) => {
     try {
       if (!notification.isRead) {
@@ -105,416 +144,521 @@ export default function Navbar() {
       }
 
       setShowNotifications(false);
+      setShowMobileMenu(false);
 
       if (notification.link) {
         router.push(notification.link);
       }
-
     } catch (error) {
       console.error("Mark notification read:", error);
     }
   };
 
+  // LOGOUT
   const handleLogout = async () => {
-    await logout();
+    try {
+      await logout();
 
-    socket.disconnect();
+      socket.disconnect();
 
-    setShowProfileMenu(false);
+      requestIdRef.current++;
+      setNotifications([]);
+      setUnreadCount(0);
+
+      setShowProfileMenu(false);
+      setShowNotifications(false);
+      setShowMobileMenu(false);
+
+      router.replace("/");
+    } catch (error) {
+      console.error("Logout error:", error);
+    }
+  };
+
+  const openLogin = () => {
+    setShowLogin(true);
+    setShowRegister(false);
+    setShowMobileMenu(false);
+  };
+
+  const openRegister = () => {
+    setShowRegister(true);
+    setShowLogin(false);
+    setShowMobileMenu(false);
+  };
+
+  const navigate = (path) => {
+    setShowMobileMenu(false);
     setShowNotifications(false);
+    setShowProfileMenu(false);
+    router.push(path);
+  };
 
-    router.replace("/");
+  const getNotificationIcon = (type) => {
+    const icons = {
+      settlement_received: "💰",
+      settlement_accepted: "✓",
+      settlement_rejected: "↩",
+      expense_added: "₹",
+      chore_assigned: "✓",
+      chore_overdue: "⏰",
+      member_joined: "👤",
+    };
+
+    return icons[type] || "🔔";
   };
 
   return (
     <>
-      <nav className="sticky top-0 z-50 border-b border-[#DDF2E7] bg-white/95 backdrop-blur-md">
+      {/* NAVBAR */}
+      <nav className="sticky top-0 z-50 border-b border-[#355044] bg-[#20382F]/95 backdrop-blur-xl">
 
-        <div className="mx-auto flex h-[78px] max-w-7xl items-center justify-between px-6 lg:px-10">
+        <div className="mx-auto flex h-[76px] max-w-[1440px] items-center justify-between px-5 sm:px-8 lg:px-12">
 
-          {/* Logo */}
-          <Link href="/" className="flex items-center gap-3">
-
-            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#176B50] shadow-md shadow-[#176B50]/20">
-
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="white"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                className="h-6 w-6"
-              >
-                <path d="m3 10 9-7 9 7" />
-                <path d="M5 9v12h14V9" />
-                <path d="M9 21v-7h6v7" />
-              </svg>
-
+          {/* LOGO */}
+          <Link
+            href="/"
+            className="group flex shrink-0 items-center gap-3"
+            onClick={() => setShowMobileMenu(false)}
+          >
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#C88768] shadow-lg shadow-black/15 transition duration-300 group-hover:rotate-[-5deg] group-hover:bg-[#D99A7B]">
+              <House size={21} strokeWidth={1.8} className="text-[#211D19]" />
             </div>
 
             <div>
-              <h1 className="text-[23px] font-extrabold tracking-tight text-[#176B50]">
-                FlatMate<span className="text-[#E9B95B]">.</span>
+              <h1 className="text-[23px] font-bold tracking-tight text-[#F5F1E8]">
+                FlatMate<span className="text-[#D99A7B]">.</span>
               </h1>
 
-              <p className="-mt-1 text-[9px] font-semibold tracking-[2px] text-gray-400">
+              <p className="-mt-1 text-[9px] font-semibold tracking-[1.8px] text-[#C0CFC5]">
                 SHARED LIVING, SIMPLIFIED
               </p>
             </div>
-
           </Link>
 
-          {/* Navigation Links */}
-          <div className="hidden items-center gap-10 md:flex">
-
-            <Link
-              href="/#features"
-              className="text-sm font-medium text-gray-600 transition hover:text-[#176B50]"
-            >
-              Features
-            </Link>
-
-            <Link
-              href="/#how-it-works"
-              className="text-sm font-medium text-gray-600 transition hover:text-[#176B50]"
-            >
-              How it works
-            </Link>
-
-            <Link
-              href="/#about"
-              className="text-sm font-medium text-gray-600 transition hover:text-[#176B50]"
-            >
-              About
-            </Link>
-
+          {/* DESKTOP LINKS */}
+          <div className="hidden items-center gap-9 lg:flex">
+            {[
+              ["Features", "/#features"],
+              ["How it works", "/#how-it-works"],
+              ["About", "/#about"],
+            ].map(([label, path]) => (
+              <Link
+                key={label}
+                href={path}
+                className="text-[13px] font-medium text-[#D0DAD3] transition hover:text-[#D99A7B]"
+              >
+                {label}
+              </Link>
+            ))}
           </div>
 
-          {/* Action Buttons */}
+          {/* DESKTOP ACTIONS */}
           <div className="hidden items-center gap-3 md:flex">
 
             {authLoading ? (
-
-              <div className="h-10 w-24 animate-pulse rounded-xl bg-[#DDF2E7]" />
-
+              <div className="h-10 w-28 animate-pulse rounded-xl bg-[#355044]" />
             ) : user ? (
-
               <>
-
-                {/* Household Button */}
+                {/* HOUSEHOLD */}
                 <button
-                  onClick={() => router.push("/households")}
-                  className="rounded-xl bg-[#176B50] px-5 py-3 text-sm font-semibold text-white shadow-md shadow-[#176B50]/20 transition hover:-translate-y-0.5 hover:bg-[#12563F]"
+                  onClick={() => navigate("/households")}
+                  className="flex items-center gap-2 rounded-xl border border-[#466052] bg-[#2B453A] px-4 py-2.5 text-[13px] font-semibold text-[#F5F1E8] transition hover:border-[#C88768] hover:bg-[#355044]"
                 >
+                  <House size={16} className="text-[#D99A7B]" />
                   Household
                 </button>
 
-                {/* Notification Dropdown */}
+                {/* NOTIFICATIONS */}
                 <div className="relative">
-
                   <button
                     onClick={() => {
                       setShowNotifications(!showNotifications);
                       setShowProfileMenu(false);
                     }}
-                    className="relative flex h-11 w-11 items-center justify-center rounded-xl border border-[#DDF2E7] text-[#176B50] transition hover:bg-[#DDF2E7]"
                     aria-label="Notifications"
+                    className={`relative flex h-10 w-10 items-center justify-center rounded-xl border transition ${
+                      showNotifications
+                        ? "border-[#C88768] bg-[#49382F] text-[#F0B99A]"
+                        : "border-[#466052] bg-[#2B453A] text-[#E0E9E2] hover:bg-[#355044]"
+                    }`}
                   >
+                    <Bell size={19} strokeWidth={1.8} />
 
-                    {/* Bell Icon */}
-                    <svg
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="1.8"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      className="h-6 w-6"
-                    >
-                      <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" />
-                      <path d="M10 21h4" />
-                    </svg>
-
-                    {/* Unread Count */}
                     {unreadCount > 0 && (
-                      <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold text-white">
+                      <span className="absolute -right-1 -top-1 flex h-[19px] min-w-[19px] items-center justify-center rounded-full border-2 border-[#20382F] bg-[#C88768] px-1 text-[9px] font-bold text-white">
                         {unreadCount > 99 ? "99+" : unreadCount}
                       </span>
                     )}
-
                   </button>
 
-                  {/* Notification Panel */}
                   {showNotifications && (
-
-                    <div className="absolute right-0 top-full mt-3 w-[340px] max-w-[calc(100vw-32px)] overflow-hidden rounded-xl border border-[#DDF2E7] bg-white shadow-xl sm:w-[380px]">
-
-                      {/* Header */}
-                      <div className="flex items-center justify-between border-b border-gray-100 px-4 py-4">
-
-                        <div>
-                          <h3 className="font-bold text-gray-800">
-                            Notifications
-                          </h3>
-
-                          <p className="text-xs text-gray-500">
-                            {unreadCount} unread notifications
-                          </p>
-                        </div>
-
-                        <button
-                          onClick={() => setShowNotifications(false)}
-                          className="text-xl text-gray-400 hover:text-gray-700"
-                        >
-                          &times;
-                        </button>
-
-                      </div>
-
-                      {/* Notification List */}
-                      <div className="max-h-[380px] overflow-y-auto">
-
-                        {notificationLoading ? (
-
-                          <div className="p-8 text-center text-sm text-gray-500">
-                            Loading notifications...
-                          </div>
-
-                        ) : notifications.length === 0 ? (
-
-                          <div className="p-8 text-center">
-
-                            <div className="text-3xl">🔔</div>
-
-                            <p className="mt-2 font-medium text-gray-700">
-                              No notifications yet
-                            </p>
-
-                            <p className="mt-1 text-xs text-gray-500">
-                              You are all caught up!
-                            </p>
-
-                          </div>
-
-                        ) : (
-
-                          notifications.map((notification) => (
-
-                            <button
-                              key={notification._id}
-                              onClick={() =>
-                                handleNotificationClick(notification)
-                              }
-                              className={`flex w-full items-start gap-3 border-b border-gray-100 p-4 text-left transition hover:bg-[#F6F8F6] ${
-                                !notification.isRead
-                                  ? "bg-green-50/60"
-                                  : "bg-white"
-                              }`}
-                            >
-
-                              {/* Notification Icon */}
-                              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#DDF2E7] text-lg">
-
-                                {notification.type === "settlement_received"
-                                  ? "💰"
-                                  : notification.type === "settlement_accepted"
-                                  ? "✅"
-                                  : notification.type === "settlement_rejected"
-                                  ? "❌"
-                                  : notification.type === "expense_added"
-                                  ? "🧾"
-                                  : notification.type === "chore_assigned"
-                                  ? "🧹"
-                                  : notification.type === "chore_overdue"
-                                  ? "⏰"
-                                  : notification.type === "member_joined"
-                                  ? "👤"
-                                  : "🔔"}
-
-                              </div>
-
-                              {/* Message */}
-                              <div className="min-w-0 flex-1">
-
-                                <p className="text-sm leading-5 text-gray-700">
-                                  {notification.message}
-                                </p>
-
-                                <p className="mt-1 text-xs text-gray-400">
-                                  {new Date(
-                                    notification.createdAt
-                                  ).toLocaleString()}
-                                </p>
-
-                              </div>
-
-                              {/* Unread Dot */}
-                              {!notification.isRead && (
-                                <span className="mt-2 h-2.5 w-2.5 shrink-0 rounded-full bg-[#176B50]" />
-                              )}
-
-                            </button>
-
-                          ))
-
-                        )}
-
-                      </div>
-
-                      {/* Footer */}
-                      <div className="border-t border-gray-100 p-3 text-center">
-
-                        <button
-                          onClick={() => {
-                            setShowNotifications(false);
-                            router.push("/notification");
-                          }}
-                          className="text-sm font-semibold text-[#176B50] hover:underline"
-                        >
-                          View all notifications
-                        </button>
-
-                      </div>
-
-                    </div>
-
+                    <NotificationPanel
+                      notifications={notifications}
+                      unreadCount={unreadCount}
+                      loading={notificationLoading}
+                      onClose={() => setShowNotifications(false)}
+                      onClick={handleNotificationClick}
+                      getIcon={getNotificationIcon}
+                      onViewAll={() => navigate("/notification")}
+                    />
                   )}
-
                 </div>
 
-                {/* Profile Dropdown */}
+                {/* PROFILE */}
                 <div className="relative">
-
                   <button
                     onClick={() => {
                       setShowProfileMenu(!showProfileMenu);
                       setShowNotifications(false);
                     }}
-                    className="flex items-center gap-2 rounded-xl border border-[#DDF2E7] px-4 py-2.5 text-sm font-semibold text-[#176B50] transition hover:bg-[#DDF2E7]"
+                    className="flex items-center gap-2 rounded-xl border border-[#466052] bg-[#2B453A] py-1.5 pl-2 pr-3 transition hover:border-[#C88768] hover:bg-[#355044]"
                   >
-
-                    <div className="flex h-8 w-8 items-center justify-center rounded-full bg-[#176B50] text-white">
-                      {user.name?.charAt(0).toUpperCase() || "U"}
+                    <div className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-full bg-[#C88768] text-sm font-bold text-[#211D19]">
+                      {user.avatar ? (
+                        <img
+                          src={user.avatar}
+                          alt={user.name || "Profile"}
+                          className="h-full w-full object-cover"
+                        />
+                      ) : (
+                        user.name?.charAt(0).toUpperCase() || "U"
+                      )}
                     </div>
 
-                    <span>{user.name || "My Account"}</span>
+                    <span className="max-w-[110px] truncate text-[13px] font-semibold text-[#F5F1E8]">
+                      {user.name || "My Account"}
+                    </span>
 
-                    <svg
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      className={`h-4 w-4 transition-transform ${
+                    <ChevronDown
+                      size={15}
+                      className={`text-[#C0CFC5] transition ${
                         showProfileMenu ? "rotate-180" : ""
                       }`}
-                    >
-                      <path d="m6 9 6 6 6-6" />
-                    </svg>
-
+                    />
                   </button>
 
                   {showProfileMenu && (
-
-                    <div className="absolute right-0 top-full mt-3 w-52 overflow-hidden rounded-xl border border-[#DDF2E7] bg-white p-2 shadow-xl">
-
-                      <button
-                        onClick={() => {
-                          setShowProfileMenu(false);
-                          router.push("/profile");
-                        }}
-                        className="flex w-full items-center gap-3 rounded-lg px-4 py-3 text-sm font-medium text-gray-700 transition hover:bg-[#DDF2E7] hover:text-[#176B50]"
-                      >
-                        <span>👤</span>
-                        My Profile
-                      </button>
-
-                      <div className="my-1 border-t border-gray-100" />
-
-                      <button
-                        onClick={handleLogout}
-                        className="flex w-full items-center gap-3 rounded-lg px-4 py-3 text-sm font-medium text-red-600 transition hover:bg-red-50"
-                      >
-                        <span>↪</span>
-                        Logout
-                      </button>
-
-                    </div>
-
+                    <ProfileMenu
+                      user={user}
+                      onProfile={() => navigate("/profile")}
+                      onSettings={() => navigate("/settings")}
+                      onLogout={handleLogout}
+                    />
                   )}
-
                 </div>
-
               </>
-
             ) : (
-
               <>
                 <button
-                  onClick={() => {
-                    setShowLogin(true);
-                    setShowRegister(false);
-                  }}
-                  className="rounded-xl px-5 py-2.5 text-sm font-semibold text-[#176B50] transition hover:bg-[#DDF2E7]"
+                  onClick={openLogin}
+                  className="rounded-xl px-5 py-2.5 text-[13px] font-semibold text-[#E0E9E2] transition hover:bg-[#355044] hover:text-white"
                 >
                   Log in
                 </button>
 
                 <button
-                  onClick={() => {
-                    setShowRegister(true);
-                    setShowLogin(false);
-                  }}
-                  className="flex items-center gap-2 rounded-xl bg-[#176B50] px-5 py-3 text-sm font-semibold text-white shadow-md shadow-[#176B50]/20 transition hover:-translate-y-0.5 hover:bg-[#12563F] hover:shadow-lg"
+                  onClick={openRegister}
+                  className="group flex items-center gap-2 rounded-xl bg-[#C88768] px-5 py-3 text-[13px] font-semibold text-[#211D19] shadow-sm transition duration-300 hover:-translate-y-0.5 hover:bg-[#D99A7B]"
                 >
                   Get Started
-
-                  <svg
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    className="h-4 w-4"
-                  >
-                    <path d="M5 12h14M12 5l7 7-7 7" />
-                  </svg>
-
+                  <ArrowRight
+                    size={15}
+                    className="transition-transform group-hover:translate-x-1"
+                  />
                 </button>
               </>
-
             )}
-
           </div>
 
-          {/* Mobile Menu */}
+          {/* MOBILE MENU BUTTON */}
           <button
-            className="rounded-xl bg-[#DDF2E7] p-2.5 text-[#176B50] md:hidden"
-            aria-label="Menu"
+            onClick={() => setShowMobileMenu(!showMobileMenu)}
+            className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#466052] bg-[#2B453A] text-[#F5F1E8] transition hover:bg-[#355044] md:hidden"
+            aria-label="Toggle navigation menu"
+            aria-expanded={showMobileMenu}
           >
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              className="h-6 w-6"
-            >
-              <path d="M4 7h16M4 12h16M4 17h16" />
-            </svg>
+            {showMobileMenu ? <X size={21} /> : <Menu size={21} />}
           </button>
-
         </div>
+
+        {/* MOBILE MENU */}
+        {showMobileMenu && (
+          <div className="border-t border-[#466052] bg-[#20382F] px-5 pb-6 pt-5 shadow-xl md:hidden">
+
+            <div className="flex flex-col gap-1">
+              {[
+                ["Features", "/#features"],
+                ["How it works", "/#how-it-works"],
+                ["About", "/#about"],
+              ].map(([label, path]) => (
+                <Link
+                  key={label}
+                  href={path}
+                  onClick={() => setShowMobileMenu(false)}
+                  className="rounded-xl px-4 py-3 text-sm font-medium text-[#D0DAD3] transition hover:bg-[#355044] hover:text-[#F5F1E8]"
+                >
+                  {label}
+                </Link>
+              ))}
+            </div>
+
+            <div className="my-4 border-t border-[#466052]" />
+
+            {authLoading ? (
+              <div className="h-10 animate-pulse rounded-xl bg-[#355044]" />
+            ) : user ? (
+              <div className="space-y-3">
+
+                <div className="flex items-center gap-3 px-2 py-2">
+                  <div className="flex h-10 w-10 items-center justify-center overflow-hidden rounded-full bg-[#C88768] font-bold text-[#211D19]">
+                    {user.avatar ? (
+                      <img
+                        src={user.avatar}
+                        alt="Profile"
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      user.name?.charAt(0).toUpperCase() || "U"
+                    )}
+                  </div>
+
+                  <div>
+                    <p className="text-sm font-bold text-[#F5F1E8]">
+                      {user.name || "My Account"}
+                    </p>
+                    <p className="text-xs text-[#C0CFC5]">
+                      Welcome to FlatMate
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  onClick={() => navigate("/households")}
+                  className="flex w-full items-center gap-3 rounded-xl border border-[#466052] bg-[#2B453A] px-4 py-3 text-sm font-semibold text-[#F5F1E8] transition hover:bg-[#355044]"
+                >
+                  <House size={18} className="text-[#D99A7B]" />
+                  My Household
+                </button>
+
+                <button
+                  onClick={() => {
+                    setShowNotifications(!showNotifications);
+                    setShowProfileMenu(false);
+                  }}
+                  className="flex w-full items-center justify-between rounded-xl border border-[#466052] bg-[#2B453A] px-4 py-3 text-sm font-semibold text-[#F5F1E8] transition hover:bg-[#355044]"
+                >
+                  <span className="flex items-center gap-3">
+                    <Bell size={18} className="text-[#D99A7B]" />
+                    Notifications
+                  </span>
+
+                  {unreadCount > 0 && (
+                    <span className="rounded-full bg-[#C88768] px-2 py-1 text-xs font-bold text-[#211D19]">
+                      {unreadCount}
+                    </span>
+                  )}
+                </button>
+
+                {showNotifications && (
+                  <NotificationPanel
+                    notifications={notifications}
+                    unreadCount={unreadCount}
+                    loading={notificationLoading}
+                    onClose={() => setShowNotifications(false)}
+                    onClick={handleNotificationClick}
+                    getIcon={getNotificationIcon}
+                    onViewAll={() => navigate("/notification")}
+                    mobile
+                  />
+                )}
+
+                <button
+                  onClick={() => navigate("/profile")}
+                  className="flex w-full items-center gap-3 rounded-xl px-4 py-3 text-sm font-medium text-[#D0DAD3] transition hover:bg-[#355044] hover:text-[#F5F1E8]"
+                >
+                  <UserRound size={18} />
+                  My Profile
+                </button>
+
+                <button
+                  onClick={handleLogout}
+                  className="flex w-full items-center gap-3 rounded-xl px-4 py-3 text-sm font-semibold text-[#E0A092] transition hover:bg-[#49332F]"
+                >
+                  <LogOut size={18} />
+                  Logout
+                </button>
+              </div>
+            ) : (
+              <div className="flex flex-col gap-3">
+                <button
+                  onClick={openLogin}
+                  className="w-full rounded-xl border border-[#466052] bg-[#2B453A] py-3 text-sm font-semibold text-[#F5F1E8] transition hover:bg-[#355044]"
+                >
+                  Log in
+                </button>
+
+                <button
+                  onClick={openRegister}
+                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#C88768] py-3.5 text-sm font-semibold text-[#211D19] transition hover:bg-[#D99A7B]"
+                >
+                  Get Started
+                  <ArrowRight size={16} />
+                </button>
+              </div>
+            )}
+          </div>
+        )}
       </nav>
 
-      {/* Login Modal */}
-      {showlogin && (
-        <Login onClose={() => setShowLogin(false)} />
-      )}
-
-      {/* Register Modal */}
-      {showRegister && (
-        <Register onClose={() => setShowRegister(false)} />
-      )}
-
+      {/* MODALS */}
+      {showlogin && <Login onClose={() => setShowLogin(false)} />}
+      {showRegister && <Register onClose={() => setShowRegister(false)} />}
     </>
+  );
+}
+
+
+// NOTIFICATION PANEL
+function NotificationPanel({
+  notifications,
+  unreadCount,
+  loading,
+  onClose,
+  onClick,
+  getIcon,
+  onViewAll,
+  mobile = false,
+}) {
+  return (
+    <div
+      className={`${
+        mobile
+          ? "relative mt-2 w-full"
+          : "absolute right-0 top-full mt-3 w-[370px]"
+      } overflow-hidden rounded-2xl border border-[#466052] bg-[#294238] shadow-2xl shadow-black/30`}
+    >
+      <div className="flex items-center justify-between border-b border-[#466052] px-5 py-4">
+        <div>
+          <h3 className="font-bold text-[#F5F1E8]">
+            Notifications
+          </h3>
+          <p className="mt-1 text-xs text-[#C0CFC5]">
+            {unreadCount} unread notifications
+          </p>
+        </div>
+
+        <button
+          onClick={onClose}
+          className="rounded-lg p-1.5 text-[#C0CFC5] transition hover:bg-[#466052] hover:text-white"
+          aria-label="Close notifications"
+        >
+          <X size={18} />
+        </button>
+      </div>
+
+      <div className="max-h-[360px] overflow-y-auto">
+        {loading ? (
+          <div className="p-10 text-center text-sm text-[#C0CFC5]">
+            Loading notifications...
+          </div>
+        ) : notifications.length === 0 ? (
+          <div className="p-10 text-center">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#493B32]">
+              <Bell size={22} className="text-[#D99A7B]" />
+            </div>
+
+            <p className="mt-4 text-sm font-semibold text-[#F5F1E8]">
+              All caught up!
+            </p>
+
+            <p className="mt-1 text-xs text-[#C0CFC5]">
+              You don't have any new notifications.
+            </p>
+          </div>
+        ) : (
+          notifications.map((notification) => (
+            <button
+              key={notification._id}
+              onClick={() => onClick(notification)}
+              className={`flex w-full items-start gap-3 border-b border-[#466052]/60 p-4 text-left transition hover:bg-[#355044] ${
+                !notification.isRead ? "bg-[#35483D]" : ""
+              }`}
+            >
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#493B32] text-lg text-[#D99A7B]">
+                {getIcon(notification.type)}
+              </div>
+
+              <div className="min-w-0 flex-1">
+                <p className="text-sm leading-5 text-[#F0EEE5]">
+                  {notification.message}
+                </p>
+
+                <p className="mt-1.5 text-[11px] text-[#C0CFC5]">
+                  {new Date(notification.createdAt).toLocaleString()}
+                </p>
+              </div>
+
+              {!notification.isRead && (
+                <span className="mt-2 h-2 w-2 shrink-0 rounded-full bg-[#C88768]" />
+              )}
+            </button>
+          ))
+        )}
+      </div>
+
+      <div className="border-t border-[#466052] p-3 text-center">
+        <button
+          onClick={onViewAll}
+          className="text-xs font-bold text-[#D99A7B] transition hover:text-[#F0B99A]"
+        >
+          View all notifications →
+        </button>
+      </div>
+    </div>
+  );
+}
+
+
+// PROFILE DROPDOWN
+function ProfileMenu({ user, onProfile, onSettings, onLogout }) {
+  return (
+    <div className="absolute right-0 top-full mt-3 w-60 overflow-hidden rounded-2xl border border-[#466052] bg-[#294238] p-2 shadow-2xl shadow-black/30">
+
+      <div className="border-b border-[#466052] px-3 py-3">
+        <p className="truncate text-sm font-bold text-[#F5F1E8]">
+          {user.name || "My Account"}
+        </p>
+        <p className="mt-1 truncate text-xs text-[#C0CFC5]">
+          {user.email}
+        </p>
+      </div>
+
+      <button
+        onClick={onProfile}
+        className="mt-2 flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm font-medium text-[#D0DAD3] transition hover:bg-[#355044] hover:text-[#F5F1E8]"
+      >
+        <UserRound size={17} />
+        My Profile
+      </button>
+
+      <button
+        onClick={onSettings}
+        className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm font-medium text-[#D0DAD3] transition hover:bg-[#355044] hover:text-[#F5F1E8]"
+      >
+        <Settings size={17} />
+        Account Settings
+      </button>
+
+      <div className="my-2 border-t border-[#466052]" />
+
+      <button
+        onClick={onLogout}
+        className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm font-semibold text-[#E0A092] transition hover:bg-[#49332F]"
+      >
+        <LogOut size={17} />
+        Logout
+      </button>
+    </div>
   );
 }

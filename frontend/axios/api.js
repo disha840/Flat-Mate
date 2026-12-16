@@ -8,4 +8,16 @@ const api = axios.create({
   },
 });
 
+api.interceptors.request.use((config) => {
+  if (typeof window !== "undefined") {
+    const householdId = localStorage.getItem("householdId");
+
+    if (householdId) {
+      config.headers["x-household-id"] = householdId;
+    }
+  }
+
+  return config;
+});
+
 export default api;

@@ -23,10 +23,37 @@ export function HouseholdProvider({ children }) {
   // Household ID
   const householdId = currentHousehold?._id || null;
 
+  const role = currentHousehold?.role || null;
+
+  const permissions = currentHousehold?.permissions || [];
+   
+  const hasPermission = (permission) => {
+  return permissions.includes(permission);
+  };
+
+  const hasAnyPermission = (requiredPermissions) => {
+  return requiredPermissions.some(permission =>
+    permissions.includes(permission)
+  );
+};
+  const hasAllPermissions = (requiredPermissions) => {
+  return requiredPermissions.every(permission =>
+    permissions.includes(permission)
+  );
+};
+
+
+  useEffect(() => {
+    if (householdId) {
+      localStorage.setItem("householdId", householdId);
+    } else {
+      localStorage.removeItem("householdId");
+    }
+  }, [householdId]);
+
   // Enter Household
   const enterHousehold = async (id) => {
     try {
-      // Check if user is already inside another household
       if (
         currentHousehold &&
         currentHousehold._id.toString() !== id.toString()
@@ -38,7 +65,6 @@ export function HouseholdProvider({ children }) {
         };
       }
 
-      // Already inside the same household
       if (
         currentHousehold &&
         currentHousehold._id.toString() === id.toString()
@@ -90,6 +116,7 @@ export function HouseholdProvider({ children }) {
       );
 
       if (data.success) {
+        console.log(data)
         setCurrentHousehold(data.currentHousehold);
       } else {
         setCurrentHousehold(null);
@@ -167,6 +194,13 @@ export function HouseholdProvider({ children }) {
         clearHousehold,
         loadCurrentHousehold,
         exitHousehold,
+         permissions,
+          role,
+        hasPermission,
+       hasAnyPermission,
+        hasAllPermissions,
+
+
       }}
     >
       {children}

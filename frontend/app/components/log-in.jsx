@@ -7,6 +7,7 @@ import { useAuth } from "../context/authcontext";
 import { useState } from "react";
 import api from "@/axios/api";
 import ForgotPassword from "./forgot-password";
+import { GoogleLogin } from "@react-oauth/google";
 
 export default function Login({ onClose, onSuccess }) {
   const [showForgotPassword, setShowForgotPassword] = useState(false);
@@ -20,8 +21,19 @@ export default function Login({ onClose, onSuccess }) {
   });
 
   const [loading, setLoading] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+
+  const redirectAfterLogin = () => {
+    onClose?.();
+
+    if (onSuccess) {
+      onSuccess();
+    } else {
+      router.replace("/households");
+    }
+  };
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -32,6 +44,7 @@ export default function Login({ onClose, onSuccess }) {
     }));
   };
 
+  // Normal Email Password Login
   const handleSubmit = async (e) => {
     e.preventDefault();
 
@@ -52,18 +65,11 @@ export default function Login({ onClose, onSuccess }) {
       });
 
       login(response.data.user);
+      
 
       setSuccess(response.data.message || "Login successful!");
 
-      setTimeout(() => {
-        onClose?.();
-
-        if (onSuccess) {
-          onSuccess();
-        } else {
-          router.replace("/households");
-        }
-      }, 800);
+      setTimeout(redirectAfterLogin, 800);
 
     } catch (err) {
       setError(
@@ -73,6 +79,38 @@ export default function Login({ onClose, onSuccess }) {
     } finally {
       setLoading(false);
     }
+  };
+
+  // Google Login
+  const handleGoogleSuccess = async (credentialResponse) => {
+    setError("");
+    setSuccess("");
+
+    try {
+      setGoogleLoading(true);
+
+      const response = await api.post("/user/google-login", {
+        credential: credentialResponse.credential,
+      });
+
+      login(response.data.user);
+
+      setSuccess(response.data.message || "Google login successful!");
+
+      setTimeout(redirectAfterLogin, 800);
+
+    } catch (err) {
+      setError(
+        err.response?.data?.message ||
+        "Google login failed. Please try again."
+      );
+    } finally {
+      setGoogleLoading(false);
+    }
+  };
+
+  const handleGoogleError = () => {
+    setError("Google login failed. Please try again.");
   };
 
   // Forgot Password popup
@@ -209,12 +247,38 @@ export default function Login({ onClose, onSuccess }) {
             {/* Login Button */}
             <button
               type="submit"
-              disabled={loading}
-              className="w-full rounded-xl bg-[#176B50] py-3 text-sm font-bold text-white shadow-lg shadow-[#176B50]/20 transition hover:-translate-y-0.5 hover:bg-[#12563F] disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:translate-y-0"
+              disabled={loading || googleLoading}
+              className="w-full rounded-xl bg-[#176B50] py-3 text-sm font-bold text-white shadow-lg shadow-[#176B50]/20 transition hover:-translate-y-0.5 hover:bg-[#12563F] disabled:cursor-not-allowed disabled:opacity-60"
             >
               {loading ? "Logging in..." : "Login to Your Account →"}
             </button>
           </form>
+
+          {/* Divider */}
+          <div className="my-5 flex items-center gap-3">
+            <div className="h-px flex-1 bg-gray-200"></div>
+            <span className="text-xs text-gray-400">OR CONTINUE WITH</span>
+            <div className="h-px flex-1 bg-gray-200"></div>
+          </div>
+
+          {/* Google Login */}
+          <div className="flex flex-col items-center gap-2">
+            {googleLoading ? (
+              <p className="text-sm text-gray-500">
+                Signing in with Google...
+              </p>
+            ) : (
+              <GoogleLogin
+                onSuccess={handleGoogleSuccess}
+                onError={handleGoogleError}
+                theme="outline"
+                size="large"
+                shape="rectangular"
+                text="continue_with"
+                width="300"
+              />
+            )}
+          </div>
         </div>
 
         {/* Footer */}

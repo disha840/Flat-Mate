@@ -1,8 +1,27 @@
 
+
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
 import api from "@/axios/api";
+
+import {
+  Bell,
+  RefreshCw,
+  Wallet,
+  Banknote,
+  Broom,
+  Receipt,
+  Users,
+  House,
+  Check,
+  CheckCircle2,
+  Circle,
+  Clock,
+  Inbox,
+  PartyPopper,
+  AlertCircle,
+} from "lucide-react";
 
 const getNotificationsArray = (data) => {
   if (Array.isArray(data)) return data;
@@ -13,15 +32,15 @@ const getNotificationsArray = (data) => {
 
 const getNotificationIcon = (type = "") => {
   const icons = {
-    settlement_received: "💰",
-    settlement_paid: "💸",
-    chore_assigned: "🧹",
-    expense_added: "🧾",
-    invitation: "👥",
-    household_invitation: "🏠",
+    settlement_received: Wallet,
+    settlement_paid: Banknote,
+    chore_assigned: Broom,
+    expense_added: Receipt,
+    invitation: Users,
+    household_invitation: House,
   };
 
-  return icons[type] || "🔔";
+  return icons[type] || Bell;
 };
 
 const formatTime = (date) => {
@@ -81,7 +100,7 @@ export default function NotificationsPage() {
     fetchNotifications();
   }, []);
 
-  // Mark notification as read when clicked
+  // Mark notification as read
   const handleNotificationClick = async (notificationId) => {
     if (!notificationId) return;
 
@@ -89,10 +108,7 @@ export default function NotificationsPage() {
       (item) => item._id === notificationId
     );
 
-    // Already read: no API call
     if (!notification || notification.isRead) return;
-
-    // Prevent duplicate API calls for the same notification
     if (markingIds.includes(notificationId)) return;
 
     try {
@@ -105,7 +121,6 @@ export default function NotificationsPage() {
         `/notification/${notificationId}/read`
       );
 
-      // Update frontend state after successful API response
       setNotifications((previous) =>
         previous.map((item) =>
           item._id === notificationId
@@ -149,17 +164,29 @@ export default function NotificationsPage() {
     (item) => !item.isRead
   ).length;
 
+  const filters = [
+    { label: "All", value: "all" },
+    { label: "Unread", value: "unread" },
+    { label: "Read", value: "read" },
+  ];
+
   return (
     <div className="min-h-screen bg-[#F6F8F6] p-4 md:p-8">
 
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-8">
         <div>
-          <h1 className="text-2xl md:text-3xl font-bold text-[#1F2937]">
-            Notifications
-          </h1>
+          <div className="flex items-center gap-3">
+            <div className="w-11 h-11 rounded-xl bg-[#DDF2E7] flex items-center justify-center">
+              <Bell size={22} className="text-[#176B50]" />
+            </div>
 
-          <p className="text-gray-500 text-sm mt-2">
+            <h1 className="text-2xl md:text-3xl font-bold text-[#1F2937]">
+              Notifications
+            </h1>
+          </div>
+
+          <p className="text-gray-500 text-sm mt-3">
             Stay updated with your household activities.
           </p>
         </div>
@@ -167,25 +194,29 @@ export default function NotificationsPage() {
         <button
           onClick={fetchNotifications}
           disabled={loading}
-          className="bg-white border border-gray-200 text-[#176B50] px-4 py-2.5 rounded-xl font-semibold text-sm hover:bg-green-50 disabled:opacity-50"
+          className="inline-flex items-center justify-center gap-2 bg-white border border-gray-200 text-[#176B50] px-4 py-2.5 rounded-xl font-semibold text-sm hover:bg-[#DDF2E7] transition disabled:opacity-50"
         >
-          ↻ Refresh
+          <RefreshCw
+            size={16}
+            className={loading ? "animate-spin" : ""}
+          />
+          Refresh
         </button>
       </div>
 
-      {/* Summary */}
+      {/* Summary Card */}
       <div className="bg-white rounded-2xl border border-gray-100 p-5 mb-6 shadow-sm">
         <div className="flex items-center gap-4">
-          <div className="w-12 h-12 rounded-xl bg-[#DDF2E7] flex items-center justify-center text-2xl">
-            🔔
+          <div className="w-12 h-12 rounded-xl bg-[#DDF2E7] flex items-center justify-center">
+            <Bell size={23} className="text-[#176B50]" />
           </div>
 
           <div>
-            <p className="text-sm text-gray-500">
+            <p className="text-sm text-gray-500 font-medium">
               Unread notifications
             </p>
 
-            <h2 className="text-2xl font-bold text-[#176B50]">
+            <h2 className="text-2xl font-bold text-[#176B50] mt-0.5">
               {unreadCount}
             </h2>
           </div>
@@ -194,18 +225,14 @@ export default function NotificationsPage() {
 
       {/* Filters */}
       <div className="flex gap-2 mb-5 flex-wrap">
-        {[
-          { label: "All", value: "all" },
-          { label: "Unread", value: "unread" },
-          { label: "Read", value: "read" },
-        ].map((filter) => (
+        {filters.map((filter) => (
           <button
             key={filter.value}
             onClick={() => setActiveFilter(filter.value)}
-            className={`px-5 py-2 rounded-full text-sm font-semibold transition ${
+            className={`px-5 py-2.5 rounded-xl text-sm font-semibold transition ${
               activeFilter === filter.value
-                ? "bg-[#176B50] text-white"
-                : "bg-white text-gray-600 border border-gray-200 hover:bg-green-50"
+                ? "bg-[#176B50] text-white shadow-sm"
+                : "bg-white text-gray-600 border border-gray-200 hover:bg-[#DDF2E7] hover:text-[#176B50]"
             }`}
           >
             {filter.label}
@@ -222,11 +249,14 @@ export default function NotificationsPage() {
       {/* Error */}
       {error && (
         <div className="bg-red-50 border border-red-200 text-red-700 p-4 rounded-xl mb-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-          <p>{error}</p>
+          <div className="flex items-center gap-2">
+            <AlertCircle size={18} className="shrink-0" />
+            <p className="text-sm">{error}</p>
+          </div>
 
           <button
             onClick={fetchNotifications}
-            className="font-semibold underline"
+            className="font-semibold text-sm underline"
           >
             Try again
           </button>
@@ -235,10 +265,10 @@ export default function NotificationsPage() {
 
       {/* Loading */}
       {loading ? (
-        <div className="bg-white rounded-2xl p-12 text-center border border-gray-100">
+        <div className="bg-white rounded-2xl p-12 text-center border border-gray-100 shadow-sm">
           <div className="w-9 h-9 border-4 border-[#176B50] border-t-transparent rounded-full animate-spin mx-auto" />
 
-          <p className="text-gray-500 mt-4">
+          <p className="text-gray-500 mt-4 text-sm">
             Loading notifications...
           </p>
         </div>
@@ -247,11 +277,21 @@ export default function NotificationsPage() {
 
           {filteredNotifications.length === 0 ? (
             <div className="text-center py-16 px-5">
-              <div className="text-5xl mb-4">
-                {activeFilter === "unread" ? "🎉" : "🔔"}
+              <div className="w-16 h-16 rounded-2xl bg-[#DDF2E7] flex items-center justify-center mx-auto mb-4">
+                {activeFilter === "unread" ? (
+                  <PartyPopper
+                    size={30}
+                    className="text-[#176B50]"
+                  />
+                ) : (
+                  <Inbox
+                    size={30}
+                    className="text-[#176B50]"
+                  />
+                )}
               </div>
 
-              <h2 className="text-lg font-bold text-gray-800">
+              <h2 className="text-lg font-bold text-[#1F2937]">
                 {activeFilter === "unread"
                   ? "You're all caught up!"
                   : activeFilter === "read"
@@ -271,6 +311,10 @@ export default function NotificationsPage() {
                 const isUnread = !notification.isRead;
                 const isMarking = markingIds.includes(
                   notification._id
+                );
+
+                const NotificationIcon = getNotificationIcon(
+                  notification.type
                 );
 
                 return (
@@ -299,47 +343,60 @@ export default function NotificationsPage() {
                     }`}
                   >
                     {/* Icon */}
-                    <div className="w-11 h-11 shrink-0 rounded-xl bg-[#DDF2E7] flex items-center justify-center text-xl">
-                      {getNotificationIcon(notification.type)}
+                    <div className="w-11 h-11 shrink-0 rounded-xl bg-[#DDF2E7] flex items-center justify-center">
+                      <NotificationIcon
+                        size={21}
+                        className="text-[#176B50]"
+                      />
                     </div>
 
-                    {/* Notification content */}
+                    {/* Notification Content */}
                     <div className="flex-1 min-w-0">
                       <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0">
-                          <h3 className="font-semibold text-gray-800">
+                          <h3 className="font-semibold text-[#1F2937] capitalize">
                             {notification.title ||
                               notification.type?.replaceAll("_", " ") ||
                               "Household Notification"}
                           </h3>
 
-                          <p className="text-sm text-gray-600 mt-1 break-words">
+                          <p className="text-sm text-gray-600 mt-1 break-words leading-relaxed">
                             {notification.message ||
                               "You have a new household update."}
                           </p>
 
-                          <p className="text-xs text-gray-400 mt-2">
-                            {formatTime(notification.createdAt)}
-                          </p>
+                          <div className="flex items-center gap-1.5 text-xs text-gray-400 mt-3">
+                            <Clock size={13} />
+                            <span>
+                              {formatTime(notification.createdAt)}
+                            </span>
+                          </div>
                         </div>
 
-                        {/* Unread indicator */}
+                        {/* Unread Indicator */}
                         {isUnread && (
                           <span className="w-2.5 h-2.5 rounded-full bg-[#176B50] shrink-0 mt-2" />
                         )}
                       </div>
 
-                      {/* Read status */}
+                      {/* Read Status */}
                       {isMarking && (
-                        <p className="text-xs text-[#176B50] mt-3">
+                        <p className="text-xs text-[#176B50] mt-3 flex items-center gap-1.5">
+                          <RefreshCw
+                            size={13}
+                            className="animate-spin"
+                          />
                           Marking as read...
                         </p>
                       )}
 
                       {!isUnread && (
-                        <p className="text-xs text-gray-400 mt-3">
-                          <span className="text-[#176B50]">✓</span>
-                          {" "}Read
+                        <p className="text-xs text-gray-400 mt-3 flex items-center gap-1.5">
+                          <CheckCircle2
+                            size={14}
+                            className="text-[#176B50]"
+                          />
+                          Read
                         </p>
                       )}
                     </div>
