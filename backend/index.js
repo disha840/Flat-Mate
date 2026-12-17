@@ -32,6 +32,31 @@ require("./database/db");
 const app = express();
 
 // ========================================
+// ALLOWED ORIGINS
+// ========================================
+
+const allowedOrigins = [
+  "http://localhost:3000",
+  "https://flat-mate-roan.vercel.app",
+  "https://flat-mate-git-main-quick-kart2.vercel.app",
+];
+
+// ========================================
+// CORS OPTIONS
+// ========================================
+
+const corsOptions = {
+  origin: function (origin, callback) {
+    if (!origin || allowedOrigins.includes(origin)) {
+      callback(null, true);
+    } else {
+      callback(new Error("Not allowed by CORS"));
+    }
+  },
+  credentials: true,
+};
+
+// ========================================
 // HTTP SERVER
 // ========================================
 
@@ -44,25 +69,17 @@ const server = http.createServer(app);
 const { Server } = require("socket.io");
 
 const io = new Server(server, {
-  cors: {
-    origin: "http://localhost:3000",
-    credentials: true,
-  },
+  cors: corsOptions,
 });
 
 // Make io accessible inside controllers
 app.set("io", io);
 
 // ========================================
-// CORS
+// EXPRESS CORS
 // ========================================
 
-app.use(
-  cors({
-    origin:[ "https://flat-mate-roan.vercel.app","https://flat-mate-git-main-quick-kart2.vercel.app"],
-    credentials: true,
-  })
-);
+app.use(cors(corsOptions));
 
 // ========================================
 // GOOGLE OAUTH COMPATIBILITY
@@ -123,21 +140,13 @@ app.use(
 // ========================================
 
 app.use("/user", userRoute);
-
 app.use("/households", houseHoldRoute);
-
 app.use("/invitation", invitationRoute);
-
 app.use("/chores", choreRoute);
-
 app.use("/expense", expenseRoute);
-
 app.use("/balance", balanceRoute);
-
 app.use("/settlement", settlementRoute);
-
 app.use("/notification", notificationRoute);
-
 app.use("/admin-user", adminRoute);
 
 // ========================================
@@ -180,7 +189,6 @@ io.use((socket, next) => {
 io.on("connection", (socket) => {
   console.log("User connected:", socket.userId);
 
-  // Automatically join user's private room
   socket.join(socket.userId.toString());
 
   socket.on("disconnect", () => {
@@ -192,8 +200,10 @@ io.on("connection", (socket) => {
 // START SERVER
 // ========================================
 
-server.listen(4000, () => {
-  console.log("Server is running on port 4000");
+server.listen(process.env.PORT || 4000, () => {
+  console.log(
+    `Server is running on port ${process.env.PORT || 4000}`
+  );
 
   startChoreCron();
 });
