@@ -6,7 +6,8 @@ const Household = require("../models/Household");
 const Membership = require("../models/Membership");
 const HouseholdInvitation = require("../models/Invitation");
 
-const { emailQueue } = require("../utils/redis");
+const sendEmail = require("../utils/mail");
+
 
 const sendHouseholdInvitation = async (req, res) => {
   let invitation;
@@ -15,7 +16,7 @@ const sendHouseholdInvitation = async (req, res) => {
     const { name, email } = req.body;
 
     // 1. Validate input
-    if (!name || !email) {
+    if (!name || !email || !name.trim() || !email.trim()) {
       return res.status(400).json({
         success: false,
         message: "Member name and email are required",
@@ -23,6 +24,7 @@ const sendHouseholdInvitation = async (req, res) => {
     }
 
     const normalizedEmail = email.trim().toLowerCase();
+    const normalizedName = name.trim();
 
     // 2. Get logged-in admin
     const admin = await User.findById(req.user.id);
@@ -107,12 +109,14 @@ const sendHouseholdInvitation = async (req, res) => {
       .update(token)
       .digest("hex");
 
-    const expiresAt = new Date(Date.now() + 48 * 60 * 60 * 1000);
+    const expiresAt = new Date(
+      Date.now() + 48 * 60 * 60 * 1000
+    );
 
     // 8. Save invitation in MongoDB
     invitation = await HouseholdInvitation.create({
       household: householdId,
-      name: name.trim(),
+      name: normalizedName,
       email: normalizedEmail,
       invitedBy: admin._id,
       tokenHash,
@@ -128,7 +132,7 @@ const sendHouseholdInvitation = async (req, res) => {
       <div style="font-family: Arial, sans-serif; padding: 20px;">
         <h2>You are invited to join ${household.name}!</h2>
 
-        <p>Hello ${name.trim()},</p>
+        <p>Hello ${normalizedName},</p>
 
         <p>
           ${admin.name} has invited you to join their household
@@ -162,45 +166,36 @@ const sendHouseholdInvitation = async (req, res) => {
       </div>
     `;
 
-    // 11. Add email job to BullMQ queue
-    await emailQueue.add(
-      "send-email",
-      {
-        to: normalizedEmail,
-        subject: `Invitation to join ${household.name} on FlatMate`,
-        html,
-      },
-      {
-        attempts: 3,
-        backoff: {
-          type: "exponential",
-          delay: 5000,
-        },
-        removeOnComplete: true,
-        removeOnFail: false,
-      }
+    // 11. Send email directly using Gmail API
+    await sendEmail(
+      normalizedEmail,
+      `Invitation to join ${household.name} on FlatMate`,
+      html
     );
 
-    // 12. Return response without waiting for Gmail
+    // 12. Return success response
     return res.status(201).json({
       success: true,
-      message: "Invitation created. Email is being processed.",
+      message: "Invitation sent successfully",
     });
 
   } catch (error) {
     console.log("Send household invitation error:", error);
 
-    // Cleanup if queue submission failed
+    // Delete invitation if email sending fails
     if (invitation) {
-      await HouseholdInvitation.findByIdAndDelete(invitation._id);
+      await HouseholdInvitation.findByIdAndDelete(
+        invitation._id
+      );
     }
 
     return res.status(500).json({
       success: false,
-      message: "Unable to create invitation",
+      message: "Unable to send invitation",
     });
   }
 };
+
 
 
 
