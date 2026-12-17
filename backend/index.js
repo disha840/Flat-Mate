@@ -59,7 +59,7 @@ app.set("io", io);
 
 app.use(
   cors({
-    origin: "http://localhost:3000",
+    origin:[ "https://flat-mate-roan.vercel.app","https://flat-mate-git-main-quick-kart2.vercel.app"],
     credentials: true,
   })
 );
