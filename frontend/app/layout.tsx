@@ -6,6 +6,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import { AuthProvider } from "./context/authcontext";
 import { HouseholdProvider } from "./context/householdContext";
 import GoogleProvider from "./components/GoogleProvider";
+import { Suspense } from "react";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -30,12 +31,14 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     >
       <body className="min-h-full flex flex-col">
         <GoogleProvider>
-          <AuthProvider>
-            <HouseholdProvider>
-              <Navbar />
-              {children}
-            </HouseholdProvider>
-          </AuthProvider>
+          <Suspense fallback={<div>Loading FlatMate...</div>}>
+            <AuthProvider>
+              <HouseholdProvider>
+                <Navbar />
+                {children}
+              </HouseholdProvider>
+            </AuthProvider>
+          </Suspense>
         </GoogleProvider>
       </body>
     </html>
