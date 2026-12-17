@@ -27,7 +27,7 @@ const getHouseholdBalances = async (req, res) => {
       });
     }
 
-    // 2. Verify current user's active membership
+    // 2. Verify active household membership
     const myMembership = await Membership.findOne({
       household: householdId,
       user: currentUser._id,
@@ -41,7 +41,7 @@ const getHouseholdBalances = async (req, res) => {
       });
     }
 
-    // 3. Fetch all active household members
+    // 3. Fetch active household members
     const memberships = await Membership.find({
       household: householdId,
       status: "active",
@@ -65,7 +65,11 @@ const getHouseholdBalances = async (req, res) => {
         totalPaid: 0,
         totalShare: 0,
         settlementAdjustment: 0,
+        confirmedSettlementAmount: 0,
+        pendingOutgoing: 0,
+        pendingIncoming: 0,
         netBalance: 0,
+        actualNetBalance: 0,
       });
     });
 
@@ -91,58 +95,85 @@ const getHouseholdBalances = async (req, res) => {
       });
     });
 
-    // 5. Fetch confirmed settlements
+    // 5. Fetch confirmed and pending settlements
     const settlements = await Settlement.find({
       household: householdId,
-      status: "confirmed",
+      status: {
+        $in: ["confirmed", "pending"],
+      },
     });
 
     settlements.forEach((settlement) => {
       const fromId = settlement.fromUser.toString();
       const toId = settlement.toUser.toString();
 
-      if (
-        balanceMap.has(fromId) &&
-        balanceMap.has(toId)
-      ) {
-        // Payer's outstanding debt decreases
-        balanceMap.get(fromId).settlementAdjustment +=
-          settlement.amount;
+      if (!balanceMap.has(fromId) || !balanceMap.has(toId)) {
+        return;
+      }
 
-        // Receiver's outstanding credit decreases
-        balanceMap.get(toId).settlementAdjustment -=
-          settlement.amount;
+      const payer = balanceMap.get(fromId);
+      const receiver = balanceMap.get(toId);
+
+      if (settlement.status === "confirmed") {
+        payer.settlementAdjustment += settlement.amount;
+        receiver.settlementAdjustment -= settlement.amount;
+
+        payer.confirmedSettlementAmount += settlement.amount;
+      }
+
+      if (settlement.status === "pending") {
+        // Temporarily reserve pending payment amount
+        payer.settlementAdjustment += settlement.amount;
+        receiver.settlementAdjustment -= settlement.amount;
+
+        payer.pendingOutgoing += settlement.amount;
+        receiver.pendingIncoming += settlement.amount;
       }
     });
 
-    // 6. Calculate net balances
-    const members = Array.from(balanceMap.values()).map(
-      (member) => {
-        member.netBalance =
-          member.totalPaid -
-          member.totalShare +
-          member.settlementAdjustment;
+    // 6. Calculate actual and available balances
+    const members = Array.from(balanceMap.values()).map((member) => {
+      member.actualNetBalance =
+        member.totalPaid -
+        member.totalShare +
+        member.confirmedSettlementAmount;
 
-        return member;
-      }
-    );
+      // Includes pending payment reservations
+      member.netBalance =
+        member.totalPaid -
+        member.totalShare +
+        member.settlementAdjustment;
 
-    // 7. Generate greedy transactions
+      return member;
+    });
+
+    // 7. Generate remaining suggested transactions
     const transactions = simplifyDebts(members);
 
     // 8. Get current user's balance
     const myBalance = members.find(
       (member) =>
-        member.user._id.toString() ===
-        currentUser._id.toString()
+        member.user._id.toString() === currentUser._id.toString()
     );
 
+    // 9. Fetch current user's pending outgoing cash requests
+    const pendingOutgoingRequests = await Settlement.find({
+      household: householdId,
+      fromUser: currentUser._id,
+      method: "cash",
+      status: "pending",
+    })
+      .populate("toUser", "name avatar")
+      .sort({ createdAt: -1 });
+
+    // 10. Send response
     return res.status(200).json({
       success: true,
       household: householdId,
       myBalance,
       members,
       transactions,
+      pendingOutgoingRequests,
     });
 
   } catch (error) {

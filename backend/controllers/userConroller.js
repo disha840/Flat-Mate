@@ -221,7 +221,6 @@ const googleLogin = async (req, res) => {
       picture,
     } = payload;
 
-    // Check verified email
     if (!email || !email_verified) {
       return res.status(401).json({
         success: false,
@@ -251,6 +250,10 @@ const googleLogin = async (req, res) => {
 
         // Link Google account to existing user
         user.googleId = googleId;
+
+        if (!user.avatar && picture) {
+          user.avatar = picture;
+        }
       } else {
         // Create new Google user
         user = new User({
@@ -258,6 +261,8 @@ const googleLogin = async (req, res) => {
           email: normalizedEmail,
           googleId,
           avatar: picture || "",
+          platformRole: "user",
+          accountStatus: "active",
         });
       }
     }
@@ -275,7 +280,7 @@ const googleLogin = async (req, res) => {
 
     await user.save();
 
-    // Generate existing JWT
+    // Generate JWT with actual database role
     const token = jwt.sign(
       {
         id: user._id,
@@ -314,6 +319,7 @@ const googleLogin = async (req, res) => {
     });
   }
 };
+
 
 
 

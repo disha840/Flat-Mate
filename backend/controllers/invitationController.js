@@ -6,9 +6,7 @@ const Household = require("../models/Household");
 const Membership = require("../models/Membership");
 const HouseholdInvitation = require("../models/Invitation");
 
-// const sendEmail = require("../utils/mail");
 const { emailQueue } = require("../utils/redis");
-
 
 const sendHouseholdInvitation = async (req, res) => {
   let invitation;
@@ -419,4 +417,147 @@ const acceptInvitation = async (req, res) => {
 
 
 
-module.exports = { sendHouseholdInvitation,verifyInvitation,acceptInvitation };
+
+
+const removeHouseholdMember = async (req, res) => {
+  try {
+    // 1. Validate member ID
+    const { memberId } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(memberId)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid member ID",
+      });
+    }
+
+    // 2. Get logged-in admin
+    const admin = await User.findById(req.user.id);
+
+    if (!admin || !admin.lastActiveHousehold) {
+      return res.status(400).json({
+        success: false,
+        message: "No active household selected",
+      });
+    }
+
+    const householdId = admin.lastActiveHousehold;
+
+    // 3. Verify admin's active membership
+    const adminMembership = await Membership.findOne({
+      user: admin._id,
+      household: householdId,
+      role: "admin",
+      status: "active",
+    });
+
+    if (!adminMembership) {
+      return res.status(403).json({
+        success: false,
+        message: "Only household admin can remove members",
+      });
+    }
+
+    // 4. Check household
+    const household = await Household.findOne({
+      _id: householdId,
+      status: "active",
+    });
+
+    if (!household) {
+      return res.status(404).json({
+        success: false,
+        message: "Household not found or inactive",
+      });
+    }
+
+    // 5. Admin cannot remove themselves
+    if (admin._id.toString() === memberId) {
+      return res.status(400).json({
+        success: false,
+        message: "You cannot remove yourself from the household",
+      });
+    }
+
+    // 6. Find target member's active membership
+    const memberMembership = await Membership.findOne({
+      user: memberId,
+      household: householdId,
+      status: "active",
+    });
+
+    if (!memberMembership) {
+      return res.status(404).json({
+        success: false,
+        message: "Active household member not found",
+      });
+    }
+
+    // 7. Protect household owner
+    if (household.owner.toString() === memberId) {
+      return res.status(403).json({
+        success: false,
+        message: "Household owner cannot be removed",
+      });
+    }
+
+    // 8. Do not allow removing another admin
+    if (memberMembership.role === "admin") {
+      return res.status(403).json({
+        success: false,
+        message: "You cannot remove another household admin",
+      });
+    }
+
+    // 9. Mark membership as removed
+    memberMembership.status = "removed";
+    memberMembership.removedBy = admin._id;
+    memberMembership.leftAt = new Date();
+
+    await memberMembership.save();
+
+    // 10. Update user's active household if it was the removed household
+    const removedUser = await User.findById(memberId);
+
+    if (
+      removedUser &&
+      removedUser.lastActiveHousehold?.toString() === householdId.toString()
+    ) {
+      // Find another active household membership
+      const anotherMembership = await Membership.findOne({
+        user: memberId,
+        status: "active",
+        household: { $ne: householdId },
+      }).sort({ joinedAt: -1 });
+
+      removedUser.lastActiveHousehold =
+        anotherMembership?.household || null;
+
+      await removedUser.save();
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: `${removedUser?.name || "Member"} has been removed from the household`,
+      removedMember: {
+        userId: memberId,
+        householdId,
+        status: "removed",
+        removedBy: admin._id,
+        leftAt: memberMembership.leftAt,
+      },
+    });
+  } catch (error) {
+    console.error("Remove household member error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to remove household member",
+    });
+  }
+};
+
+
+
+
+module.exports = { sendHouseholdInvitation,verifyInvitation,acceptInvitation ,removeHouseholdMember};

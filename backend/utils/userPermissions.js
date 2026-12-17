@@ -2,6 +2,7 @@ const permissions = {
   admin: [
     "expense:view",
     "expense:create",
+    
     "expense:delete",
     "balance:view",
     "settlement:create",

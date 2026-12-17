@@ -325,11 +325,81 @@ const getHouseholdMembers = async (req, res) => {
   }
 };
 
+const deleteExpense = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    const user = await User.findById(req.user.id);
+
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: "User not found",
+      });
+    }
+
+    const householdId = user.lastActiveHousehold;
+
+    if (!householdId) {
+      return res.status(400).json({
+        success: false,
+        message: "Please select a household first",
+      });
+    }
+
+    // Verify active membership
+    const membership = await Membership.findOne({
+      user: user._id,
+      household: householdId,
+      status: "active",
+    });
+
+    if (!membership) {
+      return res.status(403).json({
+        success: false,
+        message: "You are not an active member of this household",
+      });
+    }
+
+    // Find expense in current household
+    const expense = await Expense.findOne({
+      _id: id,
+      household: householdId,
+      isDeleted: false,
+    });
+
+    if (!expense) {
+      return res.status(404).json({
+        success: false,
+        message: "Expense not found",
+      });
+    }
+
+    // Soft delete
+    expense.isDeleted = true;
+    await expense.save();
+
+    return res.status(200).json({
+      success: true,
+      message: "Expense deleted successfully",
+    });
+
+  } catch (error) {
+    console.log("Delete Expense Error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Something went wrong while deleting expense",
+    });
+  }
+};
+
 
 
 // EXPORT CONTROLLERS
 module.exports = {
   createExpense,
   getExpenses,
-  getHouseholdMembers
+  getHouseholdMembers,
+  deleteExpense
 };

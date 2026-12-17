@@ -3,6 +3,7 @@ const express = require("express");
 require("dotenv").config();
 
 const http = require("http");
+const os = require("os");
 const jwt = require("jsonwebtoken");
 const cookie = require("cookie");
 const cors = require("cors");
@@ -11,6 +12,7 @@ const cookieParser = require("cookie-parser");
 
 const startChoreCron = require("./cron/chorCron");
 
+// Routes
 const choreRoute = require("./routes/choresRoute");
 const balanceRoute = require("./routes/balanceRoute");
 const userRoute = require("./routes/userRoute");
@@ -23,12 +25,22 @@ const adminRoute = require("./routes/adminRoute");
 
 require("./database/db");
 
+// ========================================
+// EXPRESS APP
+// ========================================
+
 const app = express();
 
-// HTTP server
+// ========================================
+// HTTP SERVER
+// ========================================
+
 const server = http.createServer(app);
 
-// Socket.IO
+// ========================================
+// SOCKET.IO
+// ========================================
+
 const { Server } = require("socket.io");
 
 const io = new Server(server, {
@@ -38,7 +50,13 @@ const io = new Server(server, {
   },
 });
 
-// Express CORS middleware
+// Make io accessible inside controllers
+app.set("io", io);
+
+// ========================================
+// CORS
+// ========================================
+
 app.use(
   cors({
     origin: "http://localhost:3000",
@@ -46,32 +64,86 @@ app.use(
   })
 );
 
-// Google OAuth popup compatibility
+// ========================================
+// GOOGLE OAUTH COMPATIBILITY
+// ========================================
+
 app.use((req, res, next) => {
   res.setHeader(
     "Cross-Origin-Opener-Policy",
     "same-origin-allow-popups"
   );
+
   next();
 });
 
-// Other middleware
-app.use(express.json());
-app.use(cookieParser());
-app.use(fileupload({ useTempFiles: true }));
+// ========================================
+// REQUEST LOGGER
+// ========================================
 
-// Routes
+app.use((req, res, next) => {
+  console.log(
+    "REQUEST RECEIVED:",
+    req.method,
+    req.originalUrl
+  );
+
+  next();
+});
+
+// ========================================
+// BODY PARSERS
+// ========================================
+
+app.use(express.json());
+
+app.use(express.urlencoded({ extended: true }));
+
+app.use(cookieParser());
+
+// ========================================
+// FILE UPLOAD MIDDLEWARE
+// ========================================
+
+app.use(
+  fileupload({
+    useTempFiles: true,
+    tempFileDir: os.tmpdir(),
+    limits: {
+      fileSize: 5 * 1024 * 1024,
+    },
+    abortOnLimit: true,
+    safeFileNames: true,
+    preserveExtension: true,
+  })
+);
+
+// ========================================
+// API ROUTES
+// ========================================
+
 app.use("/user", userRoute);
+
 app.use("/households", houseHoldRoute);
+
 app.use("/invitation", invitationRoute);
+
 app.use("/chores", choreRoute);
+
 app.use("/expense", expenseRoute);
+
 app.use("/balance", balanceRoute);
+
 app.use("/settlement", settlementRoute);
+
 app.use("/notification", notificationRoute);
+
 app.use("/admin-user", adminRoute);
 
-// Socket authentication
+// ========================================
+// SOCKET AUTHENTICATION
+// ========================================
+
 io.use((socket, next) => {
   try {
     const cookies = cookie.parse(
@@ -81,7 +153,9 @@ io.use((socket, next) => {
     const token = cookies.token;
 
     if (!token) {
-      return next(new Error("Authentication required"));
+      return next(
+        new Error("Authentication required")
+      );
     }
 
     const decoded = jwt.verify(
@@ -93,11 +167,16 @@ io.use((socket, next) => {
 
     next();
   } catch (error) {
-    next(new Error("Invalid or expired token"));
+    next(
+      new Error("Invalid or expired token")
+    );
   }
 });
 
-// Socket connection
+// ========================================
+// SOCKET CONNECTION
+// ========================================
+
 io.on("connection", (socket) => {
   console.log("User connected:", socket.userId);
 
@@ -109,16 +188,12 @@ io.on("connection", (socket) => {
   });
 });
 
-app.use((req, res, next) => {
-  console.log("REQUEST RECEIVED:", req.method, req.originalUrl);
-  next();
-});
+// ========================================
+// START SERVER
+// ========================================
 
-// Make io accessible inside controllers
-app.set("io", io);
-
-// Start server
 server.listen(4000, () => {
   console.log("Server is running on port 4000");
+
   startChoreCron();
 });

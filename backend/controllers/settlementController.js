@@ -11,6 +11,7 @@ const simplifyDebts = require("../utils/greedyalgorithm");
 const mongoose = require("mongoose");
 
 
+
 const createCashSettlement = async (req, res) => {
   let uploadedPublicId = null;
 
@@ -94,7 +95,7 @@ const createCashSettlement = async (req, res) => {
       });
     }
 
-    // 4. Calculate current household balances
+    // 4. Initialize household balance map
     const balanceMap = new Map();
 
     memberships.forEach((membership) => {
@@ -111,6 +112,7 @@ const createCashSettlement = async (req, res) => {
       });
     });
 
+    // 5. Calculate expenses
     const expenses = await Expense.find({
       household: householdId,
       isDeleted: false,
@@ -132,25 +134,30 @@ const createCashSettlement = async (req, res) => {
       });
     });
 
-    // Count confirmed settlements
-    const confirmedSettlements = await Settlement.find({
+    // 6. Include BOTH confirmed and pending settlements
+    const settlements = await Settlement.find({
       household: householdId,
-      status: "confirmed",
+      status: {
+        $in: ["confirmed", "pending"],
+      },
     });
 
-    confirmedSettlements.forEach((settlement) => {
+    settlements.forEach((settlement) => {
       const fromId = settlement.fromUser.toString();
       const toId = settlement.toUser.toString();
 
       if (balanceMap.has(fromId) && balanceMap.has(toId)) {
+        // Reduce payer's payable balance
         balanceMap.get(fromId).settlementAdjustment +=
           settlement.amount;
 
+        // Reduce receiver's receivable balance
         balanceMap.get(toId).settlementAdjustment -=
           settlement.amount;
       }
     });
 
+    // 7. Calculate net balances
     const members = Array.from(balanceMap.values()).map((member) => {
       member.netBalance =
         member.totalPaid -
@@ -160,7 +167,7 @@ const createCashSettlement = async (req, res) => {
       return member;
     });
 
-    // 5. Generate suggested transactions
+    // 8. Generate suggested transactions
     const suggestedTransactions = simplifyDebts(members);
 
     const suggestedPayment = suggestedTransactions.find(
@@ -177,26 +184,14 @@ const createCashSettlement = async (req, res) => {
       });
     }
 
-    // 6. Account for existing pending requests
-    const pendingRequests = await Settlement.find({
-      household: householdId,
-      fromUser: currentUser._id,
-      toUser,
-      status: "pending",
-    });
-
-    const alreadyRequested = pendingRequests.reduce(
-      (total, request) => total + request.amount,
-      0
-    );
-
-    const remainingAmount =
-      suggestedPayment.amount - alreadyRequested;
+    // Pending settlements are already adjusted above.
+    // Therefore, do NOT subtract pending requests again.
+    const remainingAmount = suggestedPayment.amount;
 
     if (remainingAmount <= 0) {
       return res.status(400).json({
         success: false,
-        message: "A payment request is already pending for this amount",
+        message: "No remaining payment amount",
       });
     }
 
@@ -207,7 +202,7 @@ const createCashSettlement = async (req, res) => {
       });
     }
 
-    // 7. Validate payment proof
+    // 9. Validate payment proof
     const paymentProof = req.files?.paymentProof;
 
     if (!paymentProof) {
@@ -244,7 +239,7 @@ const createCashSettlement = async (req, res) => {
       });
     }
 
-    // 8. Upload image to Cloudinary
+    // 10. Upload payment proof to Cloudinary
     const uploadResult = await cloudinary.uploader.upload(
       paymentProof.tempFilePath,
       {
@@ -255,7 +250,7 @@ const createCashSettlement = async (req, res) => {
 
     uploadedPublicId = uploadResult.public_id;
 
-    // 9. Create pending settlement
+    // 11. Create pending settlement
     const settlement = await Settlement.create({
       household: householdId,
       fromUser: currentUser._id,
@@ -274,7 +269,7 @@ const createCashSettlement = async (req, res) => {
       createdBy: currentUser._id,
     });
 
-    // 10. Save notification and emit Socket.IO event
+    // 12. Create notification and emit socket events
     try {
       const notification = await Notification.create({
         household: householdId,
@@ -286,35 +281,37 @@ const createCashSettlement = async (req, res) => {
         link: "/balances",
       });
 
-      // Get Socket.IO instance from Express app
       const io = req.app.get("io");
-     
 
-      // Send real-time notification to receiver
       if (io) {
+        // Notify receiver
         io.to(receiverMembership.user._id.toString()).emit(
           "newNotification",
           notification
         );
-         io.to(receiverMembership.user._id.toString()).emit(
-             "newSettlementRequest",
-           {
-             settlementId: settlement._id,
-             }
-            );
-            console.log("Settlement request emitted successfully");
+
+        io.to(receiverMembership.user._id.toString()).emit(
+          "newSettlementRequest",
+          {
+            settlementId: settlement._id,
+          }
+        );
+
+        // Refresh balances for both users
+        io.to(currentUser._id.toString()).emit(
+          "balanceUpdated"
+        );
+
+        io.to(receiverMembership.user._id.toString()).emit(
+          "balanceUpdated"
+        );
       }
     } catch (notificationError) {
       console.error(
         "Settlement notification error:",
         notificationError
       );
-
-
-
     }
-
-
 
     return res.status(201).json({
       success: true,
@@ -323,7 +320,7 @@ const createCashSettlement = async (req, res) => {
     });
 
   } catch (error) {
-    // Remove uploaded image if settlement creation fails
+    // Cleanup uploaded image if settlement creation fails
     if (uploadedPublicId) {
       try {
         await cloudinary.uploader.destroy(uploadedPublicId);
@@ -347,8 +344,10 @@ const createCashSettlement = async (req, res) => {
 
 
 
+
 const acceptCashSettlement = async (req, res) => {
   try {
+    // 1. Get logged-in user
     const currentUser = await User.findById(req.user.id);
 
     if (!currentUser) {
@@ -369,6 +368,14 @@ const acceptCashSettlement = async (req, res) => {
 
     const { id } = req.params;
 
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid settlement ID",
+      });
+    }
+
+    // 2. Find settlement
     const settlement = await Settlement.findOne({
       _id: id,
       household: householdId,
@@ -381,8 +388,11 @@ const acceptCashSettlement = async (req, res) => {
       });
     }
 
-    // Only receiver can accept
-    if (settlement.toUser.toString() !== currentUser._id.toString()) {
+    // 3. Only receiver can accept
+    if (
+      settlement.toUser.toString() !==
+      currentUser._id.toString()
+    ) {
       return res.status(403).json({
         success: false,
         message: "Only the receiver can accept this settlement",
@@ -396,7 +406,7 @@ const acceptCashSettlement = async (req, res) => {
       });
     }
 
-    // Atomically confirm settlement
+    // 4. Atomically confirm settlement
     const updatedSettlement = await Settlement.findOneAndUpdate(
       {
         _id: id,
@@ -410,7 +420,9 @@ const acceptCashSettlement = async (req, res) => {
           confirmedAt: new Date(),
         },
       },
-      { new: true }
+      {
+        new: true,
+      }
     );
 
     if (!updatedSettlement) {
@@ -420,19 +432,54 @@ const acceptCashSettlement = async (req, res) => {
       });
     }
 
-    // Notify payer
+    // 5. Create notification for payer and emit socket events
     try {
-      await Notification.create({
+      const notification = await Notification.create({
         household: householdId,
         recipient: updatedSettlement.fromUser,
         type: "settlement_received",
-        message: `${currentUser.name} has accepted your cash payment of ₹${(updatedSettlement.amount / 100).toFixed(2)}.`,
+        message: `${currentUser.name} has accepted your cash payment of ₹${(
+          updatedSettlement.amount / 100
+        ).toFixed(2)}.`,
         link: "/balances",
       });
+
+      const io = req.app.get("io");
+
+      if (io) {
+        // Notify payer
+        io.to(updatedSettlement.fromUser.toString()).emit(
+          "newNotification",
+          notification
+        );
+
+        // Inform payer that settlement is accepted
+        io.to(updatedSettlement.fromUser.toString()).emit(
+          "settlementAccepted",
+          {
+            settlementId: updatedSettlement._id,
+            amount: updatedSettlement.amount,
+            message: "Your cash payment has been accepted.",
+          }
+        );
+
+        // Refresh balances for both users
+        io.to(updatedSettlement.fromUser.toString()).emit(
+          "balanceUpdated"
+        );
+
+        io.to(currentUser._id.toString()).emit(
+          "balanceUpdated"
+        );
+      }
     } catch (notificationError) {
-      console.error("Accept notification error:", notificationError);
+      console.error(
+        "Accept notification error:",
+        notificationError
+      );
     }
 
+    // 6. Send response
     return res.status(200).json({
       success: true,
       message: "Cash settlement accepted successfully",
@@ -450,10 +497,13 @@ const acceptCashSettlement = async (req, res) => {
 };
 
 
+
 // REJECT CASH SETTLEMENT
+
 
 const rejectCashSettlement = async (req, res) => {
   try {
+    // 1. Get logged-in user
     const currentUser = await User.findById(req.user.id);
 
     if (!currentUser) {
@@ -474,6 +524,14 @@ const rejectCashSettlement = async (req, res) => {
 
     const { id } = req.params;
 
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid settlement ID",
+      });
+    }
+
+    // 2. Find settlement
     const settlement = await Settlement.findOne({
       _id: id,
       household: householdId,
@@ -486,8 +544,11 @@ const rejectCashSettlement = async (req, res) => {
       });
     }
 
-    // Only receiver can reject
-    if (settlement.toUser.toString() !== currentUser._id.toString()) {
+    // 3. Only receiver can reject
+    if (
+      settlement.toUser.toString() !==
+      currentUser._id.toString()
+    ) {
       return res.status(403).json({
         success: false,
         message: "Only the receiver can reject this settlement",
@@ -501,7 +562,7 @@ const rejectCashSettlement = async (req, res) => {
       });
     }
 
-    // Atomically reject settlement
+    // 4. Atomically reject settlement
     const updatedSettlement = await Settlement.findOneAndUpdate(
       {
         _id: id,
@@ -515,7 +576,9 @@ const rejectCashSettlement = async (req, res) => {
           rejectedAt: new Date(),
         },
       },
-      { new: true }
+      {
+        new: true,
+      }
     );
 
     if (!updatedSettlement) {
@@ -525,19 +588,54 @@ const rejectCashSettlement = async (req, res) => {
       });
     }
 
-    // Notify payer
+    // 5. Notify payer and emit socket events
     try {
-      await Notification.create({
+      const notification = await Notification.create({
         household: householdId,
         recipient: updatedSettlement.fromUser,
         type: "settlement_received",
-        message: `${currentUser.name} has rejected your cash payment request of ₹${(updatedSettlement.amount / 100).toFixed(2)}.`,
+        message: `${currentUser.name} has rejected your cash payment request of ₹${(
+          updatedSettlement.amount / 100
+        ).toFixed(2)}.`,
         link: "/balances",
       });
+
+      const io = req.app.get("io");
+
+      if (io) {
+        // Notify payer
+        io.to(updatedSettlement.fromUser.toString()).emit(
+          "newNotification",
+          notification
+        );
+
+        // Inform payer that request was rejected
+        io.to(updatedSettlement.fromUser.toString()).emit(
+          "settlementRejected",
+          {
+            settlementId: updatedSettlement._id,
+            amount: updatedSettlement.amount,
+            message: "Your cash payment request was rejected.",
+          }
+        );
+
+        // Refresh balances for both users
+        io.to(updatedSettlement.fromUser.toString()).emit(
+          "balanceUpdated"
+        );
+
+        io.to(currentUser._id.toString()).emit(
+          "balanceUpdated"
+        );
+      }
     } catch (notificationError) {
-      console.error("Reject notification error:", notificationError);
+      console.error(
+        "Reject notification error:",
+        notificationError
+      );
     }
 
+    // 6. Send response
     return res.status(200).json({
       success: true,
       message: "Cash settlement rejected successfully",
@@ -553,6 +651,7 @@ const rejectCashSettlement = async (req, res) => {
     });
   }
 };
+
 
 
 const getPendingCashRequests = async (req, res) => {
