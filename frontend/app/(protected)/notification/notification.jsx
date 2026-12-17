@@ -14,9 +14,7 @@ import {
   Receipt,
   Users,
   House,
-  Check,
   CheckCircle2,
-  Circle,
   Clock,
   Inbox,
   PartyPopper,
@@ -101,15 +99,18 @@ export default function NotificationsPage() {
   }, []);
 
   // Mark notification as read
-  const handleNotificationClick = async (notificationId) => {
-    if (!notificationId) return;
+  const handleNotificationClick = async (notification) => {
+    if (!notification?._id) return;
 
-    const notification = notifications.find(
-      (item) => item._id === notificationId
-    );
+    const notificationId = notification._id;
 
-    if (!notification || notification.isRead) return;
-    if (markingIds.includes(notificationId)) return;
+    // Already read or request in progress
+    if (
+      notification.isRead ||
+      markingIds.includes(notificationId)
+    ) {
+      return;
+    }
 
     try {
       setMarkingIds((previous) => [
@@ -118,9 +119,11 @@ export default function NotificationsPage() {
       ]);
 
       await api.patch(
-        `/notification/${notificationId}/read`
+        `/notification/${notificationId}/read`,
+        {}
       );
 
+      // Update notification UI
       setNotifications((previous) =>
         previous.map((item) =>
           item._id === notificationId
@@ -263,7 +266,7 @@ export default function NotificationsPage() {
         </div>
       )}
 
-      {/* Loading */}
+      {/* Notifications */}
       {loading ? (
         <div className="bg-white rounded-2xl p-12 text-center border border-gray-100 shadow-sm">
           <div className="w-9 h-9 border-4 border-[#176B50] border-t-transparent rounded-full animate-spin mx-auto" />
@@ -309,6 +312,7 @@ export default function NotificationsPage() {
             <div>
               {filteredNotifications.map((notification) => {
                 const isUnread = !notification.isRead;
+
                 const isMarking = markingIds.includes(
                   notification._id
                 );
@@ -320,26 +324,28 @@ export default function NotificationsPage() {
                 return (
                   <div
                     key={notification._id}
-                    role={isUnread ? "button" : undefined}
-                    tabIndex={isUnread ? 0 : undefined}
+                    role="button"
+                    tabIndex={0}
                     onClick={() =>
-                      handleNotificationClick(notification._id)
+                      handleNotificationClick(notification)
                     }
                     onKeyDown={(e) => {
                       if (
-                        isUnread &&
-                        (e.key === "Enter" || e.key === " ")
+                        e.key === "Enter" ||
+                        e.key === " "
                       ) {
                         e.preventDefault();
-                        handleNotificationClick(notification._id);
+                        handleNotificationClick(notification);
                       }
                     }}
-                    className={`flex gap-4 p-5 border-b border-gray-100 last:border-0 transition ${
+                    className={`flex gap-4 p-5 border-b border-gray-100 last:border-0 transition cursor-pointer ${
                       isUnread
-                        ? "bg-[#F3FAF6] hover:bg-[#EAF6EF] cursor-pointer"
-                        : "bg-white"
+                        ? "bg-[#F3FAF6] hover:bg-[#EAF6EF]"
+                        : "bg-white hover:bg-gray-50"
                     } ${
-                      isMarking ? "opacity-70" : ""
+                      isMarking
+                        ? "opacity-70 pointer-events-none"
+                        : ""
                     }`}
                   >
                     {/* Icon */}

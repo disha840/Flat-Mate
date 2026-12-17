@@ -1,13 +1,13 @@
 
-
 "use client";
 
 import Link from "next/link";
 import { useState } from "react";
+import api from "@/axios/api";
 import { useRouter } from "next/navigation";
 import { useAuth } from "../context/authcontext";
 
-export default function Register({ onClose, onSuccess }) {
+export default function Register({ onClose, onSuccess, onLoginClick }) {
   const router = useRouter();
   const { login } = useAuth();
 
@@ -99,24 +99,13 @@ export default function Register({ onClose, onSuccess }) {
     try {
       setLoading(true);
 
-      const response = await fetch("http://localhost:4000/user/register", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        credentials: "include",
-        body: JSON.stringify({
-          name: formData.name.trim(),
-          email: formData.email.trim().toLowerCase(),
-          password: formData.password,
-        }),
+      const response = await api.post("/user/register", {
+        name: formData.name.trim(),
+        email: formData.email.trim().toLowerCase(),
+        password: formData.password,
       });
 
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(data.message || "Registration failed.");
-      }
+      const data = response.data;
 
       const registeredUser = data.data?.user;
 
@@ -141,7 +130,11 @@ export default function Register({ onClose, onSuccess }) {
         router.replace("/onboarding");
       }
     } catch (err) {
-      setError(err.message || "Something went wrong. Please try again.");
+      setError(
+        err.response?.data?.message ||
+        err.message ||
+        "Something went wrong. Please try again."
+      );
     } finally {
       setLoading(false);
     }
@@ -377,7 +370,7 @@ export default function Register({ onClose, onSuccess }) {
               Already have an account?{" "}
               <button
                 type="button"
-                onClick={onClose}
+                onClick={onLoginClick}
                 className="font-bold text-[#176B50] hover:underline"
               >
                 Login

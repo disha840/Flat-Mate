@@ -1,7 +1,17 @@
 
+
 "use client";
 
-import { createContext, useContext, useEffect, useState } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  useCallback,
+} from "react";
+
+import { useRouter, usePathname } from "next/navigation";
 import api from "@/axios/api";
 
 const AuthContext = createContext(null);
@@ -10,72 +20,91 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
 
-  console.log("1. AUTH PROVIDER RENDERED");
+  const router = useRouter();
+  const pathname = usePathname();
+
+  const authRequestIdRef = useRef(0);
 
   // Login
-  const login = (userData) => {
-    console.log("LOGIN CALLED:", userData);
+  const login = useCallback((userData) => {
+    authRequestIdRef.current++;
+
     setUser(userData);
-  };
+    setAuthLoading(false);
+  }, []);
 
   // Logout
-  const logout = async () => {
-    console.log("LOGOUT REQUEST STARTED");
+  const logout = useCallback(async () => {
+    authRequestIdRef.current++;
 
     try {
       await api.post(
-        "http://localhost:4000/user/logout",
+        "/user/logout",
         {},
-        { withCredentials: true }
+        {
+          timeout: 8000,
+        }
       );
-
-      console.log("LOGOUT SUCCESS");
-      setUser(null);
     } catch (error) {
       console.log("LOGOUT ERROR:", error);
+    } finally {
+      setUser(null);
+      setAuthLoading(false);
+      router.replace("/");
     }
-  };
+  }, [router]);
 
   // Check Auth
-  const checkAuth = async () => {
-    console.log("3. CHECK AUTH FUNCTION CALLED");
+  const checkAuth = useCallback(async () => {
+    const currentRequestId = ++authRequestIdRef.current;
 
     try {
-      console.log("4. CHECK AUTH API REQUEST STARTED");
-
       const { data } = await api.get(
-        "http://localhost:4000/user/check-auth",
-        { withCredentials: true }
+        "/user/check-auth",
+        {
+          timeout: 8000,
+        }
       );
 
-      console.log("5. CHECK AUTH API RESPONSE:", data);
+      if (currentRequestId !== authRequestIdRef.current) return;
 
       if (data.success) {
         setUser(data.user);
-        console.log("6. USER SET SUCCESSFULLY:", data.user);
       } else {
         setUser(null);
-        console.log("6. USER NOT AUTHENTICATED");
       }
     } catch (error) {
+      if (currentRequestId !== authRequestIdRef.current) return;
+
       console.log("CHECK AUTH API ERROR:", error);
-      console.log("ERROR RESPONSE:", error.response);
       setUser(null);
     } finally {
-      setAuthLoading(false);
-      console.log("7. AUTH LOADING COMPLETED");
+      if (currentRequestId === authRequestIdRef.current) {
+        setAuthLoading(false);
+      }
     }
-  };
-
-  useEffect(() => {
-    console.log("2. AUTH PROVIDER MOUNTED");
-
-    checkAuth();
-
-    return () => {
-      console.log("AUTH PROVIDER UNMOUNTED");
-    };
   }, []);
+
+  // Initial Auth Check
+  useEffect(() => {
+    checkAuth();
+  }, [checkAuth]);
+
+  // Role-based redirect only on public pages
+  useEffect(() => {
+    if (authLoading || !user) return;
+
+    const isPublicLandingPage =
+      pathname === "/" || pathname === "/login";
+
+    if (!isPublicLandingPage) return;
+
+    if (user.platformRole === "superadmin") {
+      router.replace("/admin/dashboard");
+    } else {
+      router.replace("/households");
+    }
+  }, [user, authLoading, pathname, router]);
 
   return (
     <AuthContext.Provider

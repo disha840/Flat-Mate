@@ -1,3 +1,4 @@
+
 "use client";
 
 import Link from "next/link";
@@ -7,7 +8,7 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { useAuth } from "../context/authcontext";
 import { useHousehold } from "../context/householdContext";
 import { useRouter } from "next/navigation";
-import axios from "axios";
+import api from "@/axios/api";
 import socket from "../lib/socket";
 
 import {
@@ -19,7 +20,6 @@ import {
   Menu,
   X,
   ArrowRight,
-  Settings,
 } from "lucide-react";
 
 export default function Navbar() {
@@ -39,12 +39,42 @@ export default function Navbar() {
   const router = useRouter();
   const requestIdRef = useRef(0);
 
+  const profileRef = useRef(null);
+  const notificationRef = useRef(null);
+
   const selectedHousehold = householdId || currentHousehold;
 
   const activeHouseholdId =
     selectedHousehold && typeof selectedHousehold === "object"
       ? selectedHousehold._id
       : selectedHousehold;
+
+  // CLOSE DROPDOWNS ON OUTSIDE CLICK
+  useEffect(() => {
+    const handleOutsideClick = (event) => {
+      if (
+        profileRef.current &&
+        !profileRef.current.contains(event.target)
+      ) {
+        setShowProfileMenu(false);
+      }
+
+      if (
+        notificationRef.current &&
+        !notificationRef.current.contains(event.target)
+      ) {
+        setShowNotifications(false);
+      }
+    };
+
+    document.addEventListener("mousedown", handleOutsideClick);
+    document.addEventListener("touchstart", handleOutsideClick);
+
+    return () => {
+      document.removeEventListener("mousedown", handleOutsideClick);
+      document.removeEventListener("touchstart", handleOutsideClick);
+    };
+  }, []);
 
   // FETCH NOTIFICATIONS
   const fetchNotifications = useCallback(async () => {
@@ -60,9 +90,8 @@ export default function Navbar() {
     try {
       setNotificationLoading(true);
 
-      const response = await axios.get(
-        "http://localhost:4000/notification/get-notifications",
-        { withCredentials: true }
+      const response = await api.get(
+        "/notification/get-notifications"
       );
 
       if (currentRequestId !== requestIdRef.current) return;
@@ -126,10 +155,9 @@ export default function Navbar() {
   const handleNotificationClick = async (notification) => {
     try {
       if (!notification.isRead) {
-        await axios.patch(
-          `http://localhost:4000/notification/${notification._id}/read`,
-          {},
-          { withCredentials: true }
+        await api.patch(
+          `/notification/${notification._id}/read`,
+          {}
         );
 
         setNotifications((prev) =>
@@ -175,18 +203,21 @@ export default function Navbar() {
     }
   };
 
+  // LOGIN MODAL
   const openLogin = () => {
     setShowLogin(true);
     setShowRegister(false);
     setShowMobileMenu(false);
   };
 
+  // REGISTER MODAL
   const openRegister = () => {
     setShowRegister(true);
     setShowLogin(false);
     setShowMobileMenu(false);
   };
 
+  // NAVIGATION
   const navigate = (path) => {
     setShowMobileMenu(false);
     setShowNotifications(false);
@@ -194,6 +225,7 @@ export default function Navbar() {
     router.push(path);
   };
 
+  // NOTIFICATION ICONS
   const getNotificationIcon = (type) => {
     const icons = {
       settlement_received: "💰",
@@ -222,7 +254,11 @@ export default function Navbar() {
             onClick={() => setShowMobileMenu(false)}
           >
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#C88768] shadow-lg shadow-black/15 transition duration-300 group-hover:rotate-[-5deg] group-hover:bg-[#D99A7B]">
-              <House size={21} strokeWidth={1.8} className="text-[#211D19]" />
+              <House
+                size={21}
+                strokeWidth={1.8}
+                className="text-[#211D19]"
+              />
             </div>
 
             <div>
@@ -235,23 +271,6 @@ export default function Navbar() {
               </p>
             </div>
           </Link>
-
-          {/* DESKTOP LINKS */}
-          <div className="hidden items-center gap-9 lg:flex">
-            {[
-              ["Features", "/#features"],
-              ["How it works", "/#how-it-works"],
-              ["About", "/#about"],
-            ].map(([label, path]) => (
-              <Link
-                key={label}
-                href={path}
-                className="text-[13px] font-medium text-[#D0DAD3] transition hover:text-[#D99A7B]"
-              >
-                {label}
-              </Link>
-            ))}
-          </div>
 
           {/* DESKTOP ACTIONS */}
           <div className="hidden items-center gap-3 md:flex">
@@ -270,7 +289,7 @@ export default function Navbar() {
                 </button>
 
                 {/* NOTIFICATIONS */}
-                <div className="relative">
+                <div className="relative" ref={notificationRef}>
                   <button
                     onClick={() => {
                       setShowNotifications(!showNotifications);
@@ -306,7 +325,7 @@ export default function Navbar() {
                 </div>
 
                 {/* PROFILE */}
-                <div className="relative">
+                <div className="relative" ref={profileRef}>
                   <button
                     onClick={() => {
                       setShowProfileMenu(!showProfileMenu);
@@ -342,7 +361,6 @@ export default function Navbar() {
                     <ProfileMenu
                       user={user}
                       onProfile={() => navigate("/profile")}
-                      onSettings={() => navigate("/settings")}
                       onLogout={handleLogout}
                     />
                   )}
@@ -373,7 +391,11 @@ export default function Navbar() {
 
           {/* MOBILE MENU BUTTON */}
           <button
-            onClick={() => setShowMobileMenu(!showMobileMenu)}
+            onClick={() => {
+              setShowMobileMenu(!showMobileMenu);
+              setShowProfileMenu(false);
+              setShowNotifications(false);
+            }}
             className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#466052] bg-[#2B453A] text-[#F5F1E8] transition hover:bg-[#355044] md:hidden"
             aria-label="Toggle navigation menu"
             aria-expanded={showMobileMenu}
@@ -386,30 +408,12 @@ export default function Navbar() {
         {showMobileMenu && (
           <div className="border-t border-[#466052] bg-[#20382F] px-5 pb-6 pt-5 shadow-xl md:hidden">
 
-            <div className="flex flex-col gap-1">
-              {[
-                ["Features", "/#features"],
-                ["How it works", "/#how-it-works"],
-                ["About", "/#about"],
-              ].map(([label, path]) => (
-                <Link
-                  key={label}
-                  href={path}
-                  onClick={() => setShowMobileMenu(false)}
-                  className="rounded-xl px-4 py-3 text-sm font-medium text-[#D0DAD3] transition hover:bg-[#355044] hover:text-[#F5F1E8]"
-                >
-                  {label}
-                </Link>
-              ))}
-            </div>
-
-            <div className="my-4 border-t border-[#466052]" />
-
             {authLoading ? (
               <div className="h-10 animate-pulse rounded-xl bg-[#355044]" />
             ) : user ? (
               <div className="space-y-3">
 
+                {/* USER INFO */}
                 <div className="flex items-center gap-3 px-2 py-2">
                   <div className="flex h-10 w-10 items-center justify-center overflow-hidden rounded-full bg-[#C88768] font-bold text-[#211D19]">
                     {user.avatar ? (
@@ -427,12 +431,14 @@ export default function Navbar() {
                     <p className="text-sm font-bold text-[#F5F1E8]">
                       {user.name || "My Account"}
                     </p>
+
                     <p className="text-xs text-[#C0CFC5]">
                       Welcome to FlatMate
                     </p>
                   </div>
                 </div>
 
+                {/* HOUSEHOLD */}
                 <button
                   onClick={() => navigate("/households")}
                   className="flex w-full items-center gap-3 rounded-xl border border-[#466052] bg-[#2B453A] px-4 py-3 text-sm font-semibold text-[#F5F1E8] transition hover:bg-[#355044]"
@@ -441,38 +447,42 @@ export default function Navbar() {
                   My Household
                 </button>
 
-                <button
-                  onClick={() => {
-                    setShowNotifications(!showNotifications);
-                    setShowProfileMenu(false);
-                  }}
-                  className="flex w-full items-center justify-between rounded-xl border border-[#466052] bg-[#2B453A] px-4 py-3 text-sm font-semibold text-[#F5F1E8] transition hover:bg-[#355044]"
-                >
-                  <span className="flex items-center gap-3">
-                    <Bell size={18} className="text-[#D99A7B]" />
-                    Notifications
-                  </span>
-
-                  {unreadCount > 0 && (
-                    <span className="rounded-full bg-[#C88768] px-2 py-1 text-xs font-bold text-[#211D19]">
-                      {unreadCount}
+                {/* NOTIFICATIONS */}
+                <div className="relative" ref={notificationRef}>
+                  <button
+                    onClick={() => {
+                      setShowNotifications(!showNotifications);
+                      setShowProfileMenu(false);
+                    }}
+                    className="flex w-full items-center justify-between rounded-xl border border-[#466052] bg-[#2B453A] px-4 py-3 text-sm font-semibold text-[#F5F1E8] transition hover:bg-[#355044]"
+                  >
+                    <span className="flex items-center gap-3">
+                      <Bell size={18} className="text-[#D99A7B]" />
+                      Notifications
                     </span>
+
+                    {unreadCount > 0 && (
+                      <span className="rounded-full bg-[#C88768] px-2 py-1 text-xs font-bold text-[#211D19]">
+                        {unreadCount > 99 ? "99+" : unreadCount}
+                      </span>
+                    )}
+                  </button>
+
+                  {showNotifications && (
+                    <NotificationPanel
+                      notifications={notifications}
+                      unreadCount={unreadCount}
+                      loading={notificationLoading}
+                      onClose={() => setShowNotifications(false)}
+                      onClick={handleNotificationClick}
+                      getIcon={getNotificationIcon}
+                      onViewAll={() => navigate("/notification")}
+                      mobile
+                    />
                   )}
-                </button>
+                </div>
 
-                {showNotifications && (
-                  <NotificationPanel
-                    notifications={notifications}
-                    unreadCount={unreadCount}
-                    loading={notificationLoading}
-                    onClose={() => setShowNotifications(false)}
-                    onClick={handleNotificationClick}
-                    getIcon={getNotificationIcon}
-                    onViewAll={() => navigate("/notification")}
-                    mobile
-                  />
-                )}
-
+                {/* MY PROFILE */}
                 <button
                   onClick={() => navigate("/profile")}
                   className="flex w-full items-center gap-3 rounded-xl px-4 py-3 text-sm font-medium text-[#D0DAD3] transition hover:bg-[#355044] hover:text-[#F5F1E8]"
@@ -481,6 +491,7 @@ export default function Navbar() {
                   My Profile
                 </button>
 
+                {/* LOGOUT */}
                 <button
                   onClick={handleLogout}
                   className="flex w-full items-center gap-3 rounded-xl px-4 py-3 text-sm font-semibold text-[#E0A092] transition hover:bg-[#49332F]"
@@ -510,10 +521,29 @@ export default function Navbar() {
           </div>
         )}
       </nav>
+      {/* LOGIN MODAL */}
+{showlogin && (
+  <Login
+    onClose={() => setShowLogin(false)}
+    onRegisterClick={() => {
+      setShowLogin(false);
+      setShowRegister(true);
+    }}
+  />
+)}
 
-      {/* MODALS */}
-      {showlogin && <Login onClose={() => setShowLogin(false)} />}
-      {showRegister && <Register onClose={() => setShowRegister(false)} />}
+{/* REGISTER MODAL */}
+{showRegister && (
+  <Register
+    onClose={() => setShowRegister(false)}
+    onLoginClick={() => {
+      setShowRegister(false);
+      setShowLogin(true);
+    }}
+  />
+)}
+
+     
     </>
   );
 }
@@ -543,6 +573,7 @@ function NotificationPanel({
           <h3 className="font-bold text-[#F5F1E8]">
             Notifications
           </h3>
+
           <p className="mt-1 text-xs text-[#C0CFC5]">
             {unreadCount} unread notifications
           </p>
@@ -621,19 +652,22 @@ function NotificationPanel({
 
 
 // PROFILE DROPDOWN
-function ProfileMenu({ user, onProfile, onSettings, onLogout }) {
+function ProfileMenu({ user, onProfile, onLogout }) {
   return (
     <div className="absolute right-0 top-full mt-3 w-60 overflow-hidden rounded-2xl border border-[#466052] bg-[#294238] p-2 shadow-2xl shadow-black/30">
 
+      {/* USER DETAILS */}
       <div className="border-b border-[#466052] px-3 py-3">
         <p className="truncate text-sm font-bold text-[#F5F1E8]">
           {user.name || "My Account"}
         </p>
+
         <p className="mt-1 truncate text-xs text-[#C0CFC5]">
           {user.email}
         </p>
       </div>
 
+      {/* MY PROFILE */}
       <button
         onClick={onProfile}
         className="mt-2 flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm font-medium text-[#D0DAD3] transition hover:bg-[#355044] hover:text-[#F5F1E8]"
@@ -642,16 +676,9 @@ function ProfileMenu({ user, onProfile, onSettings, onLogout }) {
         My Profile
       </button>
 
-      <button
-        onClick={onSettings}
-        className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm font-medium text-[#D0DAD3] transition hover:bg-[#355044] hover:text-[#F5F1E8]"
-      >
-        <Settings size={17} />
-        Account Settings
-      </button>
-
       <div className="my-2 border-t border-[#466052]" />
 
+      {/* LOGOUT */}
       <button
         onClick={onLogout}
         className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm font-semibold text-[#E0A092] transition hover:bg-[#49332F]"

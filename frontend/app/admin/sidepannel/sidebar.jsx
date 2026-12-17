@@ -28,11 +28,11 @@ const navLinks = [
     href: "/admin/households",
     icon: House,
   },
-  {
-    name: "Settings",
-    href: "/admin/settings",
-    icon: Settings,
-  },
+  // {
+  //   name: "Settings",
+  //   href: "/admin/settings",
+  //   icon: Settings,
+  // },
 ];
 
 export default function AdminSidebar({ sidebarOpen, setSidebarOpen }) {

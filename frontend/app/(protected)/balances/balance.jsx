@@ -1,9 +1,8 @@
 
-
 "use client";
 
 import { useEffect, useState } from "react";
-import axios from "axios";
+import api from "@/axios/api";
 import socket from "../../lib/socket";
 import { useHousehold } from "../../context/householdContext";
 
@@ -28,8 +27,6 @@ import {
   CreditCard,
   CircleDollarSign,
 } from "lucide-react";
-
-const API = "http://localhost:4000";
 
 const Balance = () => {
   const { hasPermission, householdLoading } = useHousehold();
@@ -60,10 +57,7 @@ const Balance = () => {
       setLoading(true);
       setError("");
 
-      const response = await axios.get(
-        `${API}/balance/get-balance`,
-        { withCredentials: true }
-      );
+      const response = await api.get("/balance/get-balance");
 
       setBalanceData(response.data);
     } catch (error) {
@@ -81,10 +75,7 @@ const Balance = () => {
       setRequestLoading(true);
       setRequestError("");
 
-      const response = await axios.get(
-        `${API}/settlement/pending-requests`,
-        { withCredentials: true }
-      );
+      const response = await api.get("/settlement/pending-requests");
 
       setPendingRequests(response.data.pendingRequests || []);
     } catch (error) {
@@ -97,21 +88,29 @@ const Balance = () => {
     }
   };
 
-  // Initial API calls + Socket.IO listener
+  // Refresh all settlement-related data
+  const refreshSettlementData = () => {
+    fetchBalances();
+    fetchPendingRequests();
+  };
+
+  // Initial API calls and Socket.IO listeners
   useEffect(() => {
     if (householdLoading || !canViewBalance) return;
 
     fetchBalances();
     fetchPendingRequests();
 
-    const handleNewSettlementRequest = () => {
-      fetchPendingRequests();
+    const handleSettlementUpdate = () => {
+      refreshSettlementData();
     };
 
-    socket.on("newSettlementRequest", handleNewSettlementRequest);
+    socket.on("newSettlementRequest", handleSettlementUpdate);
+    socket.on("balanceUpdated", handleSettlementUpdate);
 
     return () => {
-      socket.off("newSettlementRequest", handleNewSettlementRequest);
+      socket.off("newSettlementRequest", handleSettlementUpdate);
+      socket.off("balanceUpdated", handleSettlementUpdate);
     };
   }, [householdLoading, canViewBalance]);
 
@@ -135,7 +134,7 @@ const Balance = () => {
     setShowCashModal(true);
   };
 
-  // Close modal
+  // Close cash modal
   const closeCashModal = () => {
     if (submitting) return;
 
@@ -146,54 +145,112 @@ const Balance = () => {
     setCashError("");
   };
 
+  // Validate payment proof
+  const handleProofChange = (e) => {
+    const file = e.target.files?.[0];
+
+    if (!file) return;
+
+    const allowedTypes = [
+      "image/jpeg",
+      "image/png",
+      "image/webp",
+    ];
+
+    if (!allowedTypes.includes(file.type)) {
+      setCashError("Only JPEG, PNG and WebP images are allowed.");
+      e.target.value = "";
+      return;
+    }
+
+    if (file.size > 5 * 1024 * 1024) {
+      setCashError("Image size must be less than 5 MB.");
+      e.target.value = "";
+      return;
+    }
+
+    setPaymentProof(file);
+    setCashError("");
+  };
+
   // Create cash settlement
   const handleCashSettlement = async (e) => {
     e.preventDefault();
 
-    if (!canCreateSettlement) return;
+    if (!canCreateSettlement || submitting) return;
+
+    setCashError("");
+    setSuccessMessage("");
+
+    if (!selectedTransaction) {
+      setCashError("Transaction information is missing.");
+      return;
+    }
+
+    const amountInPaise = Math.round(Number(amount) * 100);
+
+    if (
+      !amount ||
+      !Number.isSafeInteger(amountInPaise) ||
+      amountInPaise <= 0
+    ) {
+      setCashError("Please enter a valid amount.");
+      return;
+    }
+
+    if (amountInPaise > selectedTransaction.amount) {
+      setCashError(
+        `Maximum payable amount is ${formatAmount(
+          selectedTransaction.amount
+        )}`
+      );
+      return;
+    }
+
+    if (!paymentProof) {
+      setCashError("Please upload payment proof image.");
+      return;
+    }
+
+    const allowedTypes = [
+      "image/jpeg",
+      "image/png",
+      "image/webp",
+    ];
+
+    if (!allowedTypes.includes(paymentProof.type)) {
+      setCashError("Only JPEG, PNG and WebP images are allowed.");
+      return;
+    }
+
+    if (paymentProof.size > 5 * 1024 * 1024) {
+      setCashError("Image size must be less than 5 MB.");
+      return;
+    }
+
+    const receiverId =
+      selectedTransaction.toUser?._id ||
+      selectedTransaction.toUser;
+
+    if (!receiverId) {
+      setCashError("Receiver information is missing.");
+      return;
+    }
+
+    const formData = new FormData();
+
+    formData.append("toUser", String(receiverId));
+    formData.append("amount", String(amountInPaise));
+    formData.append("paymentProof", paymentProof);
 
     try {
-      setCashError("");
-
-      if (!selectedTransaction) return;
-
-      const amountInPaise = Math.round(Number(amount) * 100);
-
-      if (
-        !amount ||
-        !Number.isSafeInteger(amountInPaise) ||
-        amountInPaise <= 0
-      ) {
-        setCashError("Please enter a valid amount.");
-        return;
-      }
-
-      if (amountInPaise > selectedTransaction.amount) {
-        setCashError(
-          `Maximum payable amount is ${formatAmount(
-            selectedTransaction.amount
-          )}`
-        );
-        return;
-      }
-
-      if (!paymentProof) {
-        setCashError("Please upload payment proof image.");
-        return;
-      }
-
-      const formData = new FormData();
-
-      formData.append("toUser", selectedTransaction.toUser._id);
-      formData.append("amount", amountInPaise);
-      formData.append("paymentProof", paymentProof);
-
       setSubmitting(true);
 
-      const response = await axios.post(
-        `${API}/settlement/cash-settlement`,
-        formData,
-        { withCredentials: true }
+      // Do not manually set Content-Type.
+      // Axios/browser will automatically add multipart boundary.
+      const response = await api.post(
+        "/settlement/cash-settlement",
+        formData
       );
 
       setSuccessMessage(
@@ -206,8 +263,16 @@ const Balance = () => {
       setAmount("");
       setPaymentProof(null);
 
-      await fetchBalances();
+      await Promise.all([
+        fetchBalances(),
+        fetchPendingRequests(),
+      ]);
     } catch (error) {
+      console.error(
+        "Cash settlement error:",
+        error.response?.data || error
+      );
+
       setCashError(
         error.response?.data?.message ||
           "Failed to send cash settlement request."
@@ -222,10 +287,9 @@ const Balance = () => {
     try {
       setProcessingId(settlementId);
 
-      const response = await axios.patch(
-        `${API}/settlement/${settlementId}/accept`,
-        {},
-        { withCredentials: true }
+      const response = await api.patch(
+        `/settlement/${settlementId}/accept`,
+        {}
       );
 
       setSuccessMessage(
@@ -250,17 +314,19 @@ const Balance = () => {
     try {
       setProcessingId(settlementId);
 
-      const response = await axios.patch(
-        `${API}/settlement/${settlementId}/reject`,
-        {},
-        { withCredentials: true }
+      const response = await api.patch(
+        `/settlement/${settlementId}/reject`,
+        {}
       );
 
       setSuccessMessage(
         response.data.message || "Payment request rejected."
       );
 
-      await fetchPendingRequests();
+      await Promise.all([
+        fetchPendingRequests(),
+        fetchBalances(),
+      ]);
     } catch (error) {
       alert(
         error.response?.data?.message || "Failed to reject payment."
@@ -332,7 +398,7 @@ const Balance = () => {
         <p className="mt-1 text-sm text-[#89938B]">{error}</p>
 
         <button
-          onClick={fetchBalances}
+          onClick={refreshSettlementData}
           className="mt-5 inline-flex items-center gap-2 rounded-xl bg-[#176B50] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#12563F]"
         >
           <RefreshCw size={15} />
@@ -360,8 +426,8 @@ const Balance = () => {
 
   const myTransactions = transactions.filter(
     (transaction) =>
-      transaction.fromUser._id === myId ||
-      transaction.toUser._id === myId
+      transaction.fromUser?._id === myId ||
+      transaction.toUser?._id === myId
   );
 
   return (
@@ -390,10 +456,7 @@ const Balance = () => {
         </div>
 
         <button
-          onClick={() => {
-            fetchBalances();
-            fetchPendingRequests();
-          }}
+          onClick={refreshSettlementData}
           className="inline-flex w-fit items-center gap-2 rounded-xl border border-[#E5E9E1] bg-white px-4 py-2.5 text-sm font-semibold text-[#52645A] shadow-sm transition hover:border-[#B7D1C0] hover:bg-[#F7FAF6]"
         >
           <RefreshCw size={15} />
@@ -493,9 +556,7 @@ const Balance = () => {
           </div>
 
           <div>
-            <h2 className="font-bold text-[#20382F]">
-              My Overview
-            </h2>
+            <h2 className="font-bold text-[#20382F]">My Overview</h2>
             <p className="mt-0.5 text-xs text-[#929B93]">
               Your personal expense summary
             </p>
@@ -807,9 +868,7 @@ const Balance = () => {
             </div>
 
             <div>
-              <h2 className="font-bold text-[#20382F]">
-                All Members
-              </h2>
+              <h2 className="font-bold text-[#20382F]">All Members</h2>
               <p className="mt-0.5 text-xs text-[#929B93]">
                 Household-wise balance overview
               </p>
@@ -928,7 +987,7 @@ const Balance = () => {
                 </p>
 
                 <p className="mt-1 font-semibold text-[#20382F]">
-                  {selectedTransaction.toUser.name}
+                  {selectedTransaction.toUser?.name || "Household member"}
                 </p>
 
                 <div className="mt-4 flex items-center justify-between border-t border-[#DEE7DC] pt-3">
@@ -997,10 +1056,7 @@ const Balance = () => {
                     <input
                       type="file"
                       accept="image/jpeg,image/png,image/webp"
-                      onChange={(e) => {
-                        setPaymentProof(e.target.files?.[0] || null);
-                        setCashError("");
-                      }}
+                      onChange={handleProofChange}
                       required
                       className="hidden"
                     />
