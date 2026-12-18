@@ -1053,13 +1053,12 @@ const Balance = () => {
                       JPEG, PNG or WebP · Max 5 MB
                     </span>
 
-                    <input
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp"
-                      onChange={handleProofChange}
-                      required
-                      className="hidden"
-                    />
+                   <input
+  type="file"
+  accept="image/*"
+  onChange={handleProofChange}
+  className="block w-full text-sm"
+/>
                   </label>
 
                   {paymentProof && (

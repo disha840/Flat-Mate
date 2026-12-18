@@ -1,7 +1,7 @@
 
 import { io } from "socket.io-client";
 
-const socket = io("https://flat-mate-vtj9.onrender.com", {
+const socket = io("https://localhost:3000", {
   withCredentials: true,
   autoConnect: false,
   reconnection: true,
