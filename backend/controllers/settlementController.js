@@ -38,6 +38,17 @@ const createCashSettlement = async (req, res) => {
     // 2. Get receiver and amount
     const { toUser, amount } = req.body;
 
+    console.log("BODY:", req.body);
+console.log("FILES:", req.files);
+console.log("PAYMENT PROOF:", req.files?.paymentProof);
+
+
+if (req.files?.paymentProof) {
+  console.log("File name:", req.files.paymentProof.name);
+  console.log("File type:", req.files.paymentProof.mimetype);
+  console.log("File size:", req.files.paymentProof.size);
+}
+
     if (!toUser || amount === undefined || amount === "") {
       return res.status(400).json({
         success: false,
