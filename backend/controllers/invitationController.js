@@ -180,19 +180,24 @@ const sendHouseholdInvitation = async (req, res) => {
     });
 
   } catch (error) {
-    console.log("Send household invitation error:", error);
+    console.log("SEND HOUSEHOLD INVITATION ERROR:");
+  console.log("Message:", error.message);
+  console.log("Stack:", error.stack);
+  console.log("Google API Error:", error.response?.data);
 
-    // Delete invitation if email sending fails
-    if (invitation) {
-      await HouseholdInvitation.findByIdAndDelete(
-        invitation._id
-      );
+  if (invitation) {
+    try {
+      await HouseholdInvitation.findByIdAndDelete(invitation._id);
+    } catch (deleteError) {
+      console.log("Invitation cleanup error:", deleteError.message);
     }
+  }
 
-    return res.status(500).json({
-      success: false,
-      message: "Unable to send invitation",
-    });
+  return res.status(500).json({
+    success: false,
+    message: "Unable to send invitation",
+    error: error.message,
+  });
   }
 };
 
